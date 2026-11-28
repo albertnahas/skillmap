@@ -57,8 +57,6 @@ def prompt(f, line_text, check_cmd):
              f"File: {where}", f"Problem: {f['message']}"]
     if line_text is not None and f.get("line"):
         lines.append(f"Current line: {line_text.strip()}")
-    if f.get("reason"):
-        lines.append(f"Reviewer note: {f['reason']}")
     if fix.get("to"):
         lines.append(f"Likely fix: replace `{f['ref']}` with `{fix['to']}`.")
     elif fix.get("candidates"):

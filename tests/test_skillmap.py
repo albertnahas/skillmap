@@ -7,10 +7,9 @@ import sys
 import subprocess
 import tempfile
 import unittest
-import unittest.mock
 from pathlib import Path
 
-from skillmap import analyze, classify, cli, discover, fixes, frontmatter, links, report
+from skillmap import analyze, cli, discover, fixes, frontmatter, links, report
 
 ACME = Path(__file__).parent / "fixtures" / "acme"
 
@@ -249,33 +248,6 @@ class PromptTest(unittest.TestCase):
 
 
 
-class ClassifyTest(unittest.TestCase):
-    def test_misses_are_confirmed_dismissed_or_left_unsure_with_reasons(self):
-        inv = discover.discover([str(ACME)])
-        res = links.extract(inv)
-        verdicts = {"references/terms.md": ("broken", "Bundled terms file is missing"),
-                    "core:archive-old": ("not-broken", "Example command name"),
-                    "references/example-output.md": ("unsure", "Cannot tell from the text")}
-
-        def fake_call(prompt):
-            items = [json.loads(line) for line in prompt.splitlines()]
-            out = [{"k": i["k"], "l": verdicts.get(i.get("ref"), ("mentions", ""))[0],
-                    "r": verdicts.get(i.get("ref"), ("", ""))[1]} for i in items]
-            return json.dumps(out), 0.0, {}
-
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(classify, "_call", fake_call):
-            refined = classify.refine(inv, res, Path(tmp) / "labels.json")
-            rep = analyze.build(inv, refined, "classified")
-            cached = json.loads((Path(tmp) / "labels.json").read_text())
-        found = {f.get("ref"): f for f in rep["findings"]}
-        self.assertEqual(found["references/terms.md"]["reason"], "Bundled terms file is missing")
-        self.assertNotIn("core:archive-old", found)
-        self.assertEqual(rep["dismissed"][0]["reason"], "Example command name")
-        self.assertEqual(rep["stats"]["dismissed"], 1)
-        self.assertTrue(all(isinstance(v, dict) and "l" in v for v in cached.values()))
-
-
-
 class LintTest(unittest.TestCase):
     def test_config_file_changes_severity_and_turns_rules_off(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -361,6 +333,61 @@ class LintTest(unittest.TestCase):
             (repo / ".claude-plugin" / "marketplace.json").write_text(json.dumps(mk))
             found = next(f for f in scan(repo)["findings"] if f["rule"] == "ambiguous-bare-ref")
             self.assertEqual(found["fix"]["candidates"], ["billing:pdf-export", "core:pdf-export"])
+
+
+class PromotionTest(unittest.TestCase):
+    """Possible breaks become errors only when a deterministic rule proves them."""
+
+    def scan_with(self, files):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        repo = Path(tmp) / "m"
+        shutil.copytree(ACME, repo)
+        for rel, text in files.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text)
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+        return {f.get("ref"): f for f in scan(repo)["findings"]}
+
+    def test_moved_and_renamed_skills_are_errors_with_a_fix(self):
+        found = self.scan_with({
+            "plugins/core/skills/tax-check-v2/SKILL.md": "---\nname: tax-check-v2\ndescription: Checks taxes.\n---\n",
+            "plugins/billing/skills/notes/SKILL.md": "---\nname: notes\ndescription: Notes.\n---\n"
+                "Ask core:tax-check before sending. Format with billing:formatter first.\n"})
+        renamed, moved = found["core:tax-check"], found["billing:formatter"]
+        self.assertEqual((renamed["rule"], renamed["fix"]["to"]), ("broken-skill-ref", "core:tax-check-v2"))
+        self.assertEqual((moved["rule"], moved["fix"]["to"]), ("broken-skill-ref", "core:formatter"))
+
+    def test_reference_folder_typo_is_an_error_with_a_fix(self):
+        found = self.scan_with({"plugins/core/skills/formatter/references/locales.md": "# Locales\n",
+                                "plugins/core/skills/formatter/SKILL.md":
+                                    "---\nname: formatter\ndescription: Formats money.\n---\nRead `reference/locales.md`.\n"})
+        typo = found["reference/locales.md"]
+        self.assertEqual((typo["rule"], typo["fix"]["to"]), ("broken-file-ref", "references/locales.md"))
+
+    def test_missing_reference_document_in_a_shipped_folder(self):
+        found = self.scan_with({"plugins/core/skills/formatter/references/locales.md": "# Locales\n",
+                                "plugins/core/skills/formatter/SKILL.md": "---\nname: formatter\ndescription: Formats.\n---\n"
+                                    "Read `references/currencies.md`. Run `scripts/convert.py`. Load `references/state.json`.\n"
+                                    "For dates, see the `calendar` skill (`references/dates.md`).\n"})
+        self.assertEqual(found["references/currencies.md"]["severity"], "error")
+        self.assertEqual(found["scripts/convert.py"]["severity"], "warning")    # may live in the user's repo
+        self.assertEqual(found["references/state.json"]["severity"], "warning")  # data, often written at run time
+        self.assertEqual(found["references/dates.md"]["severity"], "warning")    # belongs to another skill
+
+    def test_changelog_and_gitignored_paths_are_never_errors(self):
+        found = self.scan_with({"plugins/core/skills/formatter/references/locales.md": "# Locales\n",
+                                "plugins/core/skills/formatter/CHANGELOG.md": "- Removed `references/old.md`.\n",
+                                "plugins/core/skills/formatter/SKILL.md": "---\nname: formatter\ndescription: Formats.\n---\n"
+                                    "Read `references/private-notes.md` if you have it.\n",
+                                ".gitignore": "**/references/private-notes.md\n"})
+        self.assertNotIn("references/old.md", found)
+        self.assertEqual(found["references/private-notes.md"]["severity"], "warning")
+
+    def test_bold_text_is_not_a_placeholder(self):
+        found = self.scan_with({"plugins/billing/skills/notes/SKILL.md": "---\nname: notes\ndescription: Notes.\n---\n"
+                                    "1. **Setup.** Run `/core:archive-old` first.\n"})
+        self.assertEqual(found["core:archive-old"]["severity"], "error")
 
 
 class HookTest(unittest.TestCase):

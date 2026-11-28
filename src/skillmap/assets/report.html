@@ -343,10 +343,6 @@ const EDGE_TYPES = [
   {id: 'trigger-overlap', hint: 'competes for the same request', directed: false},
 ];
 const EDGE_BY_ID = Object.fromEntries(EDGE_TYPES.map(t => [t.id, t]));
-const MODES = {
-  static: 'Static: links come only from what the files say (explicit calls, file reads and names in the text). No model was used, so unclear links stay marked as guesses.',
-  classified: 'Classified: a model read the links the text left unclear and labelled each one.',
-};
 const PERSONAL = '(personal)/(personal)';
 const FLY_MS = 400;
 const MIN_K = 0.02, MAX_K = 4;
@@ -779,10 +775,8 @@ function renderHeader() {
   };
   const sources = DATA.sources || [];
   const generated = new Date(DATA.generated);
-  const mode = MODES[DATA.mode] ? DATA.mode : null;
   $('#summary').innerHTML = [
     sources.length ? `<details class="pop"><summary><b>${sources.length}</b> ${sources.length === 1 ? 'source' : 'sources'} scanned</summary><div class="pop-body"><ul>${sources.map(x => `<li><b>${esc(x.label)}</b> <span class="muted">${esc(x.kind)}</span><br><code>${esc(x.path)}</code></li>`).join('')}</ul></div></details>` : '',
-    mode ? `<details class="pop"><summary>Mode: <b>${esc(mode)}</b> <span aria-hidden="true">&#9432;</span></summary><div class="pop-body">${esc(MODES[mode])}</div></details>` : '',
     DATA.generated ? `<span>Generated <time datetime="${esc(DATA.generated)}">${esc(isNaN(generated) ? DATA.generated : generated.toLocaleString())}</time></span>` : '',
     `<span class="totals"><b>${s.skills.toLocaleString()}</b> skills, <b>${s.agents.toLocaleString()}</b> agents, <b>${s.commands.toLocaleString()}</b> commands in <b>${s.plugins.toLocaleString()}</b> plugins, <b>${s.edges.toLocaleString()}</b> links</span>`,
     DATA.tool && DATA.tool.version ? `<span class="muted ver">${esc(DATA.tool.name || 'skillmap')} ${esc(DATA.tool.version)}</span>` : '',
@@ -876,8 +870,7 @@ function findingCard(f, withSubject) {
 
 function fixLine(f) {
   const fix = f.fix || {};
-  const why = f.reason ? `<dt>Why</dt><dd>${esc(f.reason)} <span class="muted">(Claude Haiku)</span></dd>` : '';
-  return why + fixTarget(fix);
+  return fixTarget(fix);
 }
 
 function fixTarget(fix) {

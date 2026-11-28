@@ -12,7 +12,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-from . import __version__, analyze, classify, config as lint_config, discover, fixes, links, report, similarity
+from . import __version__, analyze, config as lint_config, discover, fixes, links, report, similarity
 
 CACHE = Path(os.environ.get("SKILLMAP_CACHE", Path.home() / ".cache" / "skillmap"))
 
@@ -46,9 +46,6 @@ def _parser():
         sp.add_argument("--home", action="store_true", help="also scan ~/.claude when sources are given")
         sp.add_argument("--config", type=Path,
                         help="config file (default: .skillmap.yml, .yaml or .json in the first source, then here)")
-        sp.add_argument("--classify", action="store_true",
-                        help="optional, not part of linting: ask Claude Haiku to settle unclear warnings "
-                             "(cached by content, costs cents)")
         sp.add_argument("--json", type=Path, metavar="FILE", help="also write the report as JSON")
 
     m = sub.add_parser("map", help="build the interactive map (default)")
@@ -101,13 +98,9 @@ def build(args, sources=None, base=None):
     if not inv.nodes:
         raise SystemExit("skillmap: no skills, agents or commands found")
     res = links.extract(inv)
-    mode = "static"
-    if args.classify:
-        res = classify.refine(inv, res, CACHE / "labels.json")
-        mode = "classified"
     renames = fixes.renames_between(base, inv) if base else None
     check_cmd = " ".join(["skillmap check", *args.sources])
-    return inv, analyze.build(inv, res, mode, _config(args, sources), renames, check_cmd)
+    return inv, analyze.build(inv, res, _config(args, sources), renames, check_cmd)
 
 
 def cmd_map(args):

@@ -8,7 +8,6 @@
   "schema": 1,
   "generated": "2026-11-28T16:00:00Z",
   "tool": {"name": "skillmap", "version": "0.1.0"},
-  "mode": "static",                 // "static" (no model) or "classified" (model labelled unclear links)
   "sources": [{"label": "~/.claude", "kind": "claude-home", "path": "/Users/me/.claude"}],
 
   "marketplaces": [{"id": "acme", "name": "acme", "external": false}],

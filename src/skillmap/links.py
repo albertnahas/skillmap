@@ -2,8 +2,8 @@
 
 Only plain text rules, no model. A link is "settled" when its form leaves no doubt (a Skill() or
 subagent call, a declared tool, a file the skill reads). Everything else is a "mentions" guess that the
-optional classify step can refine. Broken references are errors only when their form is unambiguous;
-other misses are "possible" warnings that classify can confirm or drop.
+text cannot settle. Broken references are errors when their form is unambiguous or a deterministic rule
+proves them (see analyze.promote); other misses stay "possible" warnings.
 """
 import hashlib
 import os
@@ -33,8 +33,9 @@ class Miss:
     path: str
     line: int
     context: str = ""
-    reason: str = ""  # from classify: why it was confirmed, dismissed or left unsure
     candidates: tuple = ()  # ambiguous-bare-ref: the full names it could mean
+    why: str = ""  # why a miss is only possible: fenced | placeholder | writes | outside | plain
+    target: str = ""  # possible-broken-file: where the file was expected
 
 
 @dataclass
@@ -42,7 +43,6 @@ class Result:
     links: list = field(default_factory=list)
     misses: list = field(default_factory=list)
     external: list = field(default_factory=list)  # Link to plugins listed but not scanned
-    dismissed: list = field(default_factory=list)  # Miss that classify judged not broken
 
 
 _SKILL_CALL = re.compile(r"""Skill\(\s*['"]?([\w:./@-]+?)['"]?\s*[,)]|["']?\bskill["']?\s*[:=]\s*["']([\w:/-]+)["']""")
@@ -54,7 +54,9 @@ _SUBAGENT = re.compile(r"""subagent_type["']?\s*[:=]\s*["']([\w:-]+)["']""")
 _PLUGIN_ROOT = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([\w./-]+)")
 _MD_LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
 _BUNDLED = re.compile(r"`((?:\./|\.\./)*(?:references?|scripts|templates|assets|examples)/[\w./-]+)`")
+_CROSS_SKILL = re.compile(r"`((?:\.\./)+[\w.-]+/[\w./-]+|skills/[\w.-]+/[\w./-]+)`")
 _BARE = re.compile(r"(?:`/?|(?<![\w/.-])/)([a-z][a-z0-9-]{3,}[a-z0-9])(?=`|[^\w/.-]|$)")
+_TEMPLATE_VAR = re.compile(r"<[\w ./:-]*>|\{\{?[\w ./:-]*\}?\}|\$\{?[A-Z_]+")
 _PLACEHOLDER = re.compile(r"[<>{}*$]|XXX|YYYY|\.\.\.|example|your-|my-|foo|slug")
 _WRITES = re.compile(r"\b(writes?|create[sd]?|save[sd]?|generate[sd]?|output|produce[sd]?|export(?:s|ed)?)\b", re.I)
 _FILE_EXT = re.compile(r"\.(md|sh|py|json|ya?ml|js|mjs|ts|txt|toml|sql|rb)$")
@@ -129,8 +131,8 @@ def extract(inv):
         seen.add(key)
         res.links.append(Link(src.id, tgt, type_, settled, evidence[:160], path, line, context))
 
-    def miss(rule, src, ref, path, line, context):
-        res.misses.append(Miss(rule, src.id, ref, path, line, context))
+    def miss(rule, src, ref, path, line, context, why="", target=""):
+        res.misses.append(Miss(rule, src.id, ref, path, line, context, why=why, target=target))
 
     for node in list(inv.nodes.values()):
         for f, text in _files_of(node):
@@ -182,8 +184,9 @@ def _scan_line(node, line, lineno, rel, ctx, f, fenced, resolver, owners, link, 
             link(node, tgt, "mentions", False, tok, rel, lineno, ctx)
         elif status == "missing":
             strong = f"/{tok}" in line or f"`{tok}`" in line
-            miss("broken-skill-ref" if strong and not fenced and not _PLACEHOLDER.search(line) else "possible-broken-ref",
-                 node, tok, rel, lineno, ctx)
+            placeholder = _PLACEHOLDER.search(tok) or _TEMPLATE_VAR.search(line)
+            why = "fenced" if fenced else "placeholder" if placeholder else "" if strong else "plain"
+            miss("possible-broken-ref" if why else "broken-skill-ref", node, tok, rel, lineno, ctx, why=why)
         elif status == "external":
             res.external.append(Link(node.id, tok, "mentions", False, tok, rel, lineno, ctx))
     named = {m.group(1) or m.group(2) for m in _NAMED.finditer(line)}  # "the `commit` skill"
@@ -201,29 +204,46 @@ def _scan_line(node, line, lineno, rel, ctx, f, fenced, resolver, owners, link, 
     _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss)
 
 
+def resolver_token(text):
+    """A plugin:name reference in the text (any plugin), so a path after it belongs to that skill."""
+    return re.search(r"[a-z][\w-]*:[a-z][\w-]+`", text)
+
+
 def _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss):
+    if f.name.lower().startswith("changelog"):  # history, not instructions
+        return
     root = node.plugin.root
-    found = []  # (ref, candidate absolute path, strong)
+    found = []  # (ref, candidate absolute path, strong, position in the line)
     for m in _PLUGIN_ROOT.finditer(line):
         if root:
-            found.append((m.group(0), root / m.group(1), True))
+            found.append((m.group(0), root / m.group(1), True, m.start()))
     code_spans = [m.span() for m in re.finditer(r"`[^`]*`", line)]
     for m in _MD_LINK.finditer(line):
         ref = m.group(1)
         if not re.match(r"^[a-z]+:", ref) and not ref.startswith(("/", "~")) and _FILE_EXT.search(ref):
             in_code = any(a <= m.start() < b for a, b in code_spans)  # a link written as an example
-            found.append((ref, f.parent / ref, not in_code))
+            found.append((ref, f.parent / ref, not in_code, m.start()))
     for m in _BUNDLED.finditer(line):
         ref = m.group(1)
-        found.append((ref, (node.folder or f.parent) / ref, False))
-    for ref, target, strong in found:
+        found.append((ref, (node.folder or f.parent) / ref, False, m.start()))
+    for m in _CROSS_SKILL.finditer(line):  # `../other-skill/references/x.md`, `skills/x/scripts/y.sh`
+        ref = m.group(1)
+        if _FILE_EXT.search(ref) and not any(ref == r for r, *_ in found):
+            base = root if ref.startswith("skills/") and root else f.parent
+            found.append((ref, base / ref, False, m.start()))
+    for ref, target, strong, pos in found:
         clean = ref.rstrip(".,:;)")
         if _PLACEHOLDER.search(clean):
             continue
         hit = _locate(Path(str(target).rstrip(".,:;)")), clean, node, f)
         if hit is None:
-            weak = (not strong or fenced or _WRITES.search(line) or not _ships_with(node, target, f))
-            miss("possible-broken-file" if weak else "broken-file-ref", node, clean, _rel(f, node.base), lineno, ctx)
+            before = line[:pos]
+            writes = _WRITES.search(before[-60:])  # "writes `x`", "creates the `x` file"
+            other = _NAMED.search(before) or resolver_token(before)  # "the `x` skill (`references/y.md`)"
+            why = ("fenced" if fenced else "writes" if writes else "other-skill" if other else
+                   "outside" if not _ships_with(node, target, f) else "" if strong else "plain")
+            miss("possible-broken-file" if why else "broken-file-ref", node, clean, _rel(f, node.base), lineno, ctx,
+                 why=why, target=str(target))
             continue
         owner = _owner(hit, owners)
         if owner and owner != node.id:

@@ -30,7 +30,7 @@ def to_text(report, limit=200, min_severity="info"):
     s = report["stats"]
     keep = _levels(min_severity)
     lines = [f"skillmap: {s['skills']} skills, {s['agents']} agents, {s['commands']} commands in {s['plugins']} plugins, "
-             f"{s['edges']} links ({report['mode']} mode)",
+             f"{s['edges']} links",
              f"{s['errors']} errors, {s['warnings']} warnings, {s['infos']} info"]
     shown = [f for f in report["findings"] if f["severity"] in keep]
     for f in shown[:limit]:
@@ -65,7 +65,7 @@ def to_markdown(report, new=None, fixed=0, limit=50):
         head += f": {counts['error']} new errors, {counts['warning']} new warnings" + (f", {fixed} fixed" if fixed else "")
     lines = [head, "",
              f"{s['skills']} skills, {s['agents']} agents, {s['commands']} commands in {s['plugins']} plugins; "
-             f"{s['errors']} errors and {s['warnings']} warnings in total ({report['mode']} mode).", ""]
+             f"{s['errors']} errors and {s['warnings']} warnings in total.", ""]
     if items:
         lines += ["| | Rule | Where | Finding | Fix |", "|---|---|---|---|---|"]
         for f in items[:limit]:

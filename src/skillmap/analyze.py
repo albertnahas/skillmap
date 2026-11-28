@@ -1,6 +1,10 @@
 """Turn the inventory and its links into the report: edges, findings with severity, cycles, stats."""
+import re
+import subprocess
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 from functools import lru_cache
 
@@ -25,7 +29,7 @@ REFERENCE_TYPES = ("invokes", "handoff", "mentions", "reads-file", "shared-copy"
 SIMILAR_TEXT, SIMILAR_TRIGGER, HUB_PLUGINS = 0.55, 0.5, 5
 
 
-def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillmap check"):
+def build(inv, res, config=None, renames=None, check_cmd="skillmap check"):
     config = config or {}
     ignore = config.get("ignore", [])
     nodes = inv.nodes
@@ -50,16 +54,14 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
         if sev != "off":
             findings.append({"rule": rule, "severity": sev, "node": node, "message": message, **extra})
 
-    for m in res.misses:
+    for m in _promote(inv, res.misses, renames or {}):
         if m.rule == "ambiguous-bare-ref":
             add(m.rule, m.node, f"`{m.ref}` matches {len(m.candidates)} plugins: write the full name, "
                 f"one of {', '.join(m.candidates)}", ref=m.ref, path=m.path, line=m.line,
                 fix={"candidates": list(m.candidates)})
             continue
         what = "file" if "file" in m.rule else "skill"
-        extra = {"reason": m.reason} if m.reason else {}
-        add(m.rule, m.node, f"Refers to {what} {m.ref}, which was not found", ref=m.ref, path=m.path, line=m.line,
-            **extra)
+        add(m.rule, m.node, f"Refers to {what} {m.ref}, which was not found", ref=m.ref, path=m.path, line=m.line)
 
     # similarity: body text and trigger text (description + when_to_use)
     skills = {k: n for k, n in nodes.items() if n.kind != "external"}
@@ -125,7 +127,6 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
         "schema": 1,
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tool": {"name": "skillmap", "version": __version__},
-        "mode": mode,
         "sources": inv.sources,
         "marketplaces": sorted(inv.marketplaces.values(), key=lambda m: m["id"]),
         "plugins": [{"id": p.id, "name": p.name, "marketplace": p.marketplace, "external": p.external,
@@ -138,14 +139,86 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
         "findings": findings,
         "prompt": fixes.combined_prompt(findings, check_cmd),
         "cycles": cycles,
-        "dismissed": [{"node": m.node, "ref": m.ref, "path": m.path, "line": m.line, "reason": m.reason}
-                      for m in res.dismissed],
         "rules": {k: {"severity": v[0], "summary": v[1]} for k, v in RULES.items()},
         "stats": {"nodes": len(nodes), "skills": kinds["skill"], "agents": kinds["agent"], "commands": kinds["command"],
                   "plugins": sum(1 for p in inv.plugins.values() if p.nodes), "edges": len(edges),
-                  "errors": sev["error"], "warnings": sev["warning"], "infos": sev["info"],
-                  "dismissed": len(res.dismissed)},
+                  "errors": sev["error"], "warnings": sev["warning"], "infos": sev["info"]},
     }
+
+
+def _promote(inv, misses, renames):
+    """Turn a possible break into an error when a deterministic rule proves it, each with a clear fix:
+    the skill moved to exactly one other plugin, or was renamed to one close name in its plugin; the file is
+    under reference/ when the folder is references/ (or the reverse); or a skill-local scripts/ or references/
+    file exists nowhere in any scanned plugin. Examples (fenced code, placeholders), files the skill writes, and
+    gitignored paths are never promoted."""
+    all_files = None
+    ignored = _gitignored([m.target for m in misses if m.rule == "possible-broken-file" and m.why == "plain"])
+    out = []
+    for m in misses:
+        if m.rule == "possible-broken-ref" and m.why == "plain":
+            to, _ = fixes._skill_target(inv, inv.nodes[m.node], m.ref, renames)
+            if to:
+                m = _with_rule(m, "broken-skill-ref")
+        elif m.rule == "possible-broken-file" and m.why == "plain" and m.target not in ignored:
+            target = Path(m.target)
+            swapped = _swap_reference_folder(target)
+            if swapped and swapped.exists():
+                m = _with_rule(m, "broken-file-ref")
+            elif _bundle_gap(inv.nodes[m.node], m.ref):
+                if all_files is None:
+                    all_files = [str(f) for p in inv.plugins.values() if p.root and not p.external
+                                 for f in p.root.rglob("*") if f.is_file() and ".git" not in f.parts]
+                tail = "/" + m.ref.lstrip("./")
+                if not any(f.endswith(tail) for f in all_files):
+                    m = _with_rule(m, "broken-file-ref")
+        out.append(m)
+    return out
+
+
+def _bundle_gap(node, ref):
+    """A skill's own reference document (references/*.md) that is missing from a references/ folder the skill
+    ships. Scripts and data files are left as warnings: they often live in the user's or another repository,
+    or are written at run time."""
+    m = re.match(r"^(?:\./)?references/(.+\.md)$", ref)
+    if not m or not node.folder or not (node.folder / "references").is_dir():
+        return False
+    name = m.group(1).rsplit("/", 1)[-1]
+    return not (name.startswith(".") or re.fullmatch(r"(?i)(file(name)?|x|example|foo|name)\.md", name))
+
+
+def _with_rule(m, rule):
+    return replace(m, rule=rule, why="")
+
+
+def _swap_reference_folder(path):
+    parts = list(path.parts)
+    for i, part in enumerate(parts):
+        if part in ("reference", "references"):
+            parts[i] = "references" if part == "reference" else "reference"
+            return Path(*parts)
+    return None
+
+
+def _gitignored(paths):
+    """The subset of paths that git ignores (one `git check-ignore` call per repository)."""
+    by_root, roots = defaultdict(dict), {}
+    for p in paths:
+        real = Path(p).resolve()  # git reports paths behind symlinks (macOS /var) as outside the repo
+        folder = real.parent
+        while not folder.exists() and folder != folder.parent:
+            folder = folder.parent
+        if folder not in roots:
+            r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=folder, capture_output=True, text=True)
+            roots[folder] = r.stdout.strip() if r.returncode == 0 else None
+        if roots[folder]:
+            by_root[roots[folder]][str(real)] = p
+    out = set()
+    for root, items in by_root.items():
+        r = subprocess.run(["git", "check-ignore", "--no-index", "--stdin"], cwd=root, input="\n".join(items),
+                           capture_output=True, text=True)
+        out.update(items[line] for line in r.stdout.splitlines() if line in items)
+    return out
 
 
 def _rel(path, base):

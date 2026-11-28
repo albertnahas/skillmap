@@ -16,13 +16,13 @@ Skills call other skills (`Skill(core:formatter)`, `/billing:quote`), hand users
 caller breaks without a sound. `skillmap` resolves those references across every plugin you point it at, the way
 Claude Code does, and reports what is broken, ambiguous, looping or undeclared.
 
-- **Lint (deterministic, free, seconds).** No AI. Stable rule IDs, a config file, inline disables, a baseline, and
-  text, JSON, SARIF and GitHub outputs with exit codes. Runs in pre-commit, CI and Claude Code hooks.
+- **Lint.** Deterministic and free: no model, seconds per run. It resolves skill names across plugins
+  (`plugin:skill`, `/command`, `Skill(...)` calls, sub-agents) and paths written in code spans, including scripts,
+  which file-link linters miss. Stable rule IDs, a config file, inline disables, a baseline, and text, JSON, SARIF
+  and GitHub outputs with exit codes. Runs in pre-commit, CI and Claude Code hooks.
 - **Fix.** `skillmap fix` applies the fixes that have exactly one clear target; the rest come with a ready prompt for
   Claude.
 - **Map.** One offline HTML file: every skill, agent and command, one disc per plugin, arrows from caller to callee.
-- **Deep check (optional, cents).** Claude Haiku settles the warnings a linter cannot: is this missing file a real
-  break, an example, or something created at run time? Advisory: it never changes what the lint gate fails on.
 
 ![The skillmap report: 644 skills, agents and commands from five public marketplaces, one disc per plugin, with filters on the left and findings on the right](docs/screenshot.png)
 
@@ -64,7 +64,7 @@ skillmap find "write a jira ticket"    # which existing skills already do this?
 | `ambiguous-bare-ref` | warning | A bare name (`jira`) that several plugins have: write `plugin:skill` |
 | `near-duplicate` | warning | Very similar text to other skills |
 | `trigger-overlap` | warning | Similar `description` and `when_to_use`: the skills compete for the same requests |
-| `possible-broken-ref` / `possible-broken-file` | warning | A miss the rules cannot confirm (examples, generated files); the deep check settles them |
+| `possible-broken-ref` / `possible-broken-file` | warning | A miss the rules cannot prove: an example, a file in the user's own repository, or one written at run time |
 | `external-ref` | info | Refers to a plugin that was not scanned |
 | `isolated` | info | Nothing links to it and it links to nothing |
 | `hub` | info | Many plugins depend on it, so renaming it breaks them |
@@ -74,6 +74,17 @@ Exit codes: `0` clean, `1` findings at or above `--fail-on` (default `error`), `
 skillmap checks references *between* skills and plugins. For each file's own shape (frontmatter, schemas, manifest
 fields, file paths inside one skill) run it alongside
 [claude-skill-lint](https://www.npmjs.com/package/claude-skill-lint) and `claude plugin validate`.
+
+## Why link checkers miss these
+
+- **Files are cited in code, not links.** Markdown link checkers follow `[text](path)` links and HTML hrefs. Skills
+  cite their files in inline code or prose: ``Read `references/rates.md` for the tax rates`` is invisible to them.
+- **Skills are called by name.** `plugin:skill` and `/command` are names, not links: ``Archive with
+  `/core:archive-old` `` broke silently when the command became `/core:archive`, and resolving it needs the
+  marketplace's list of plugins.
+- **Paths resolve from the skill, not the file.** A note deep inside a skill (`skills/invoice-writer/notes/eu.md`)
+  that cites `references/rates.md` means the skill's own `references/` folder (or `${CLAUDE_PLUGIN_ROOT}`), not a
+  folder next to the note.
 
 ## Configure
 
@@ -141,8 +152,7 @@ jobs:
 ```
 
 It compares the pull request with its base and fails only on new errors. Inputs: `path`, `base`, `baseline`,
-`fail-on`, `sarif`, `comment`, `suggest`, and for the deep check `classify`, `anthropic-api-key`,
-`claude-code-oauth-token`. A reusable workflow is also available:
+`fail-on`, `sarif`, `comment` and `suggest`. A reusable workflow is also available:
 `uses: albertnahas/skillmap/.github/workflows/check.yml@v0.2.0`.
 
 **GitLab CI** (`.gitlab-ci.yml`):
@@ -196,30 +206,17 @@ plugin, one close name in the same plugin (`formatter` to `money-formatter`), or
 plugin. With two or more candidates it edits nothing and lists them. In the map, every error has a **Copy fix
 prompt** button, and the findings panel has one for all errors.
 
-## Deep check (optional)
+## What it finds on a real marketplace
 
-```bash
-skillmap check . --classify
-```
+On a private marketplace of about 1,000 skills, agents and commands in 140 plugins, one run took 12 seconds and
+reported 7 errors, each confirmed by hand: 5 calls to skills or commands that no longer exist (one renamed, with
+the fix ready), a `reference/` folder that is `references/`, and a missing reference document. It also flagged 13
+bare names that several plugins share, 12 undeclared cross-plugin calls and one call loop.
 
-Linting leaves some misses as warnings because text alone cannot tell a broken reference from an example, a path
-in the user's project, or a file created at run time. `--classify` sends those, and the links it could only guess,
-to Claude Haiku, which confirms or dismisses each one with a short reason. Answers are cached by the content of the
-lines around each reference, so later runs only send what changed. It uses `ANTHROPIC_API_KEY` when set, otherwise
-the `claude` command line with your existing login.
-
-Measured on a private marketplace of about 850 skills and 140 plugins:
-
-| | Lint | Lint + deep check |
-|---|---|---|
-| Errors | 3 | 8 to 25 depending on the run; about 8 in 10 confirmations held up in a hand check |
-| Unconfirmed warnings | 122 | 18 to 31 left; the rest confirmed or dismissed, each with a reason |
-| Time | 23 s | 4 to 5 min for a first full run, seconds after |
-| Cost | free | about $0.17 through the API for a first full run ($0.41 through the `claude` command line, which adds its own prompt to every call); later runs only pay for changed lines |
-
-Two runs on the same input agreed on 84% of verdicts, and about one in six verdicts was wrong in the hand check, so
-the deep check is advisory: its findings carry Haiku's reason, and it never changes what `skillmap check` fails on
-unless you pass `--classify`. Run it on demand or weekly, not as a merge gate.
+Misses become errors only when a rule proves them: the skill moved to exactly one other plugin, it was renamed to
+one close name in its plugin, the file is under `reference/` while the folder is `references/`, or a reference
+document is missing from a `references/` folder the skill ships. Everything else (examples, paths into the user's
+repository, files written at run time, CHANGELOG entries, gitignored paths) stays a warning or is skipped.
 
 ## How it reads a marketplace
 

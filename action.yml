@@ -20,15 +20,6 @@ inputs:
   sarif:
     description: "Upload findings to GitHub code scanning (needs the security-events: write permission)"
     default: "false"
-  classify:
-    description: Ask Claude Haiku to label unclear links (needs anthropic-api-key or claude-code-oauth-token)
-    default: "false"
-  anthropic-api-key:
-    description: Anthropic API key, for classify
-    default: ""
-  claude-code-oauth-token:
-    description: Claude Code OAuth token, for classify through the claude command line
-    default: ""
   comment:
     description: Post or update one summary comment on the pull request
     default: "true"
@@ -58,29 +49,13 @@ runs:
       shell: bash
       run: python -m pip install --quiet "${{ github.action_path }}"
 
-    - name: Install Claude Code
-      if: inputs.classify == 'true' && inputs.claude-code-oauth-token != ''
-      shell: bash
-      run: npm install --global --silent @anthropic-ai/claude-code
-
-    - name: Restore classification cache
-      if: inputs.classify == 'true'
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/skillmap/labels.json
-        key: skillmap-labels-${{ github.run_id }}
-        restore-keys: skillmap-labels-
-
     - name: Check
       id: check
       shell: bash
       env:
         BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
-        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
         SCAN_PATH: ${{ inputs.path }}
         FAIL_ON: ${{ inputs.fail-on }}
-        CLASSIFY: ${{ inputs.classify }}
         BASELINE: ${{ inputs.baseline }}
       run: |
         args=(check "$SCAN_PATH" --fail-on "$FAIL_ON" --format github
@@ -91,7 +66,6 @@ runs:
           git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
           args+=(--base "$BASE")
         fi
-        [ "$CLASSIFY" = "true" ] && args+=(--classify)
         set +e
         skillmap "${args[@]}"
         code=$?
