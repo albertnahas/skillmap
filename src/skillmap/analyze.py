@@ -40,7 +40,9 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
 
     for m in res.misses:
         what = "file" if "file" in m.rule else "skill"
-        add(m.rule, m.node, f"Refers to {what} {m.ref}, which was not found", ref=m.ref, path=m.path, line=m.line)
+        extra = {"reason": m.reason} if m.reason else {}
+        add(m.rule, m.node, f"Refers to {what} {m.ref}, which was not found", ref=m.ref, path=m.path, line=m.line,
+            **extra)
 
     # similarity: body text and trigger text (description + when_to_use)
     skills = {k: n for k, n in nodes.items() if n.kind != "external"}
@@ -119,10 +121,13 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
         "findings": findings,
         "prompt": fixes.combined_prompt(findings, check_cmd),
         "cycles": cycles,
+        "dismissed": [{"node": m.node, "ref": m.ref, "path": m.path, "line": m.line, "reason": m.reason}
+                      for m in res.dismissed],
         "rules": {k: {"severity": v[0], "summary": v[1]} for k, v in RULES.items()},
         "stats": {"nodes": len(nodes), "skills": kinds["skill"], "agents": kinds["agent"], "commands": kinds["command"],
                   "plugins": sum(1 for p in inv.plugins.values() if p.nodes), "edges": len(edges),
-                  "errors": sev["error"], "warnings": sev["warning"], "infos": sev["info"]},
+                  "errors": sev["error"], "warnings": sev["warning"], "infos": sev["info"],
+                  "dismissed": len(res.dismissed)},
     }
 
 

@@ -180,6 +180,7 @@ details.rule>summary .count{margin-left:auto}
 .copyrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;padding:4px 4px 4px 10px;background:var(--panel-2);border-radius:7px}
 .copyrow code{flex:1}
 .fixrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.fixrow code{white-space:nowrap}
 .copybox{flex-basis:100%;min-height:120px;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:8px}
 .linklist{list-style:none;margin:0;padding:0}
 .linklist li{padding:2px 0}
@@ -874,6 +875,11 @@ function findingCard(f, withSubject) {
 
 function fixLine(f) {
   const fix = f.fix || {};
+  const why = f.reason ? `<dt>Why</dt><dd>${esc(f.reason)} <span class="muted">(Claude Haiku)</span></dd>` : '';
+  return why + fixTarget(fix);
+}
+
+function fixTarget(fix) {
   if (fix.to) return `<dt>Fix</dt><dd>replace with <code>${esc(fix.to)}</code> <span class="muted">(skillmap fix --write)</span></dd>`;
   if (fix.candidates && fix.candidates.length) return `<dt>Maybe</dt><dd>${fix.candidates.map(c => `<code>${esc(c)}</code>`).join(', ')}</dd>`;
   return '';

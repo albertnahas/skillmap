@@ -6,9 +6,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
-from skillmap import analyze, cli, discover, fixes, frontmatter, links, report
+from skillmap import analyze, classify, cli, discover, fixes, frontmatter, links, report
 
 ACME = Path(__file__).parent / "fixtures" / "acme"
 
@@ -244,6 +245,33 @@ class PromptTest(unittest.TestCase):
         html = report.to_html(scan(ACME))
         self.assertIn("data-copy-all-prompts", html)
         self.assertIn("Fix these", html)
+
+
+
+class ClassifyTest(unittest.TestCase):
+    def test_misses_are_confirmed_dismissed_or_left_unsure_with_reasons(self):
+        inv = discover.discover([str(ACME)])
+        res = links.extract(inv)
+        verdicts = {"references/terms.md": ("broken", "Bundled terms file is missing"),
+                    "core:archive-old": ("not-broken", "Example command name"),
+                    "references/example-output.md": ("unsure", "Cannot tell from the text")}
+
+        def fake_call(prompt):
+            items = [json.loads(line) for line in prompt.splitlines()]
+            out = [{"k": i["k"], "l": verdicts.get(i.get("ref"), ("mentions", ""))[0],
+                    "r": verdicts.get(i.get("ref"), ("", ""))[1]} for i in items]
+            return json.dumps(out), 0.0
+
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(classify, "_call", fake_call):
+            refined = classify.refine(inv, res, Path(tmp) / "labels.json")
+            rep = analyze.build(inv, refined, "classified")
+            cached = json.loads((Path(tmp) / "labels.json").read_text())
+        found = {f.get("ref"): f for f in rep["findings"]}
+        self.assertEqual(found["references/terms.md"]["reason"], "Bundled terms file is missing")
+        self.assertNotIn("core:archive-old", found)
+        self.assertEqual(rep["dismissed"][0]["reason"], "Example command name")
+        self.assertEqual(rep["stats"]["dismissed"], 1)
+        self.assertTrue(all(isinstance(v, dict) and "l" in v for v in cached.values()))
 
 
 if __name__ == "__main__":

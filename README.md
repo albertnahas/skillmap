@@ -7,6 +7,8 @@
 
 <p><strong>See through your skill stack.</strong></p>
 
+<p><a href="https://skillmap-site.vercel.app">Website</a></p>
+
 See how your Claude Code skills, agents and commands depend on each other, and catch what breaks before it ships.
 
 Skills call other skills (`Skill(core:formatter)`), send users elsewhere ("for quotes, use `billing:quote-writer`"),
@@ -29,6 +31,8 @@ reports:
 | info | `hub` | Many plugins depend on it, so renaming it breaks them |
 
 It also writes an interactive map: one HTML file, no server, works offline.
+
+![The skillmap report: 644 skills, agents and commands from five public marketplaces, one disc per plugin, with filters on the left and findings on the right](docs/screenshot.png)
 
 [![skillmap demo: the map, a renamed skill breaking its callers, and the pull request check (70 seconds)](docs/demo-poster.jpg)](docs/demo.mp4)
 

@@ -33,6 +33,7 @@ class Miss:
     path: str
     line: int
     context: str = ""
+    reason: str = ""  # from classify: why it was confirmed, dismissed or left unsure
 
 
 @dataclass
@@ -40,6 +41,7 @@ class Result:
     links: list = field(default_factory=list)
     misses: list = field(default_factory=list)
     external: list = field(default_factory=list)  # Link to plugins listed but not scanned
+    dismissed: list = field(default_factory=list)  # Miss that classify judged not broken
 
 
 _SKILL_CALL = re.compile(r"""Skill\(\s*['"]?([\w:./@-]+?)['"]?\s*[,)]|["']?\bskill["']?\s*[:=]\s*["']([\w:/-]+)["']""")
@@ -233,7 +235,17 @@ def _locate(target, ref, node, f):
                 return cand.resolve()
         except OSError:
             continue
-    return None
+    return _in_sibling_skill(node.plugin.root, rel)
+
+
+def _in_sibling_skill(root, rel):
+    """Agents and commands often name a file that lives in one of their plugin's skill folders
+    (`references/x.md` meaning skills/<some-skill>/references/x.md). Accept it when exactly one file fits."""
+    if not root or not rel or "/" not in rel and not _FILE_EXT.search(rel):
+        return None
+    tail = "/" + rel.lstrip("./")
+    hits = [p for p in root.rglob(Path(rel).name) if str(p).endswith(tail) and ".git" not in p.parts]
+    return hits[0].resolve() if len(hits) == 1 else None
 
 
 def _owner(path, owners):
