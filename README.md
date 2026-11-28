@@ -1,4 +1,11 @@
-# skillmap
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg">
+    <img alt="skillmap" src="docs/logo/logo-light.svg" width="320">
+  </picture>
+</h1>
+
+<p><strong>See through your skill stack.</strong></p>
 
 See how your Claude Code skills, agents and commands depend on each other, and catch what breaks before it ships.
 
@@ -49,6 +56,25 @@ skillmap check . --base origin/main                 # CI gate: only findings thi
 
 `pipx install git+https://github.com/albertnahas/skillmap` gives you a permanent `skillmap` command.
 
+## Fix what it finds
+
+Three ways, safest first:
+
+```bash
+skillmap fix .                    # dry run: prints the diff of every fix with exactly one clear target
+skillmap fix . --write            # applies it
+skillmap fix . --base origin/main # also maps skills renamed since main to their new names, for certain
+skillmap check . --format prompt | claude -p   # hand the rest to Claude, one combined prompt
+```
+
+`fix` only edits when one target fits: the skill renamed in this change, the same name now in exactly one other
+plugin, one close name in the same plugin (`formatter` to `money-formatter`), or one file with the same name in the
+plugin. With two or more candidates it edits nothing and lists them.
+
+In the map, every error has a **Copy fix prompt** button (file, line, problem, likely target or candidates, and the
+command to confirm), and the findings panel has one for all errors at once. In a pull request, each new error with a
+single clear fix gets a one-click **suggested change** on the diff, when the broken line is part of the change.
+
 ## In CI
 
 Add the check to every pull request of a repository that holds skills:
@@ -68,7 +94,7 @@ jobs:
 Or use the action inside your own job: `- uses: albertnahas/skillmap@main` after `actions/checkout`. It compares the
 pull request with its base, fails only on new errors, annotates the diff, posts one summary comment (updated on each
 push), and uploads the map as a build artifact. Inputs: `path`, `base`, `fail-on` (`error`, `warning`, `never`),
-`classify`, `anthropic-api-key`, `claude-code-oauth-token`, `comment`.
+`classify`, `anthropic-api-key`, `claude-code-oauth-token`, `comment`, `suggest`.
 
 ## Classify (optional)
 

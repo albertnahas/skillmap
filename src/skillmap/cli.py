@@ -9,12 +9,12 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-from . import __version__, analyze, classify, discover, links, report, similarity
+from . import __version__, analyze, classify, discover, fixes, links, report, similarity
 
 CACHE = Path(os.environ.get("SKILLMAP_CACHE", Path.home() / ".cache" / "skillmap"))
 
 
-COMMANDS = ("map", "check", "find")
+COMMANDS = ("map", "check", "fix", "find")
 
 
 def main(argv=None):
@@ -50,10 +50,19 @@ def _parser():
     common(c)
     c.add_argument("--base", help="git ref to compare with: only findings this change introduces count")
     c.add_argument("--fail-on", choices=("error", "warning", "never"), default="error")
-    c.add_argument("--format", choices=("text", "github", "markdown"), default="text")
+    c.add_argument("--format", choices=("text", "github", "markdown", "prompt"), default="text",
+                   help="prompt: one combined fix prompt for Claude, e.g. `skillmap check --format prompt | claude -p`")
     c.add_argument("--html", type=Path, metavar="FILE", help="also write the map")
     c.add_argument("--markdown", type=Path, metavar="FILE", help="also write a PR comment body")
+    c.add_argument("--suggestions", type=Path, metavar="FILE",
+                   help="also write one-click GitHub suggestions for new errors with a single clear fix (JSON)")
     c.set_defaults(func=cmd_check)
+
+    x = sub.add_parser("fix", help="fix broken references that have exactly one clear target (dry run by default)")
+    common(x)
+    x.add_argument("--base", help="git ref to compare with, so a skill renamed since then maps to its new name")
+    x.add_argument("--write", action="store_true", help="apply the fixes instead of printing the diff")
+    x.set_defaults(func=cmd_fix)
 
     f = sub.add_parser("find", help="which existing skills match this text (before you write a new one)")
     f.add_argument("query")
@@ -67,7 +76,8 @@ def _parser():
 
 # ---------------------------------------------------------------- commands
 
-def build(args, sources=None):
+def build(args, sources=None, base=None):
+    """Scan and analyse. `base` is the report at the compare ref, used to spot renamed skills."""
     sources = args.sources if sources is None else sources
     inv = discover.discover(sources, home=_home(args, sources), project=None if sources else Path.cwd(),
                             cache_dir=CACHE)
@@ -78,11 +88,13 @@ def build(args, sources=None):
     if args.classify:
         res = classify.refine(inv, res, CACHE / "labels.json")
         mode = "classified"
-    return analyze.build(inv, res, mode, _config(args, sources))
+    renames = fixes.renames_between(base, inv) if base else None
+    check_cmd = " ".join(["skillmap check", *args.sources])
+    return inv, analyze.build(inv, res, mode, _config(args, sources), renames, check_cmd)
 
 
 def cmd_map(args):
-    rep = build(args)
+    _, rep = build(args)
     args.output.write_text(report.to_html(rep), encoding="utf-8")
     _write_json(args, rep)
     print(report.to_text(rep, limit=15, min_severity="warning"))
@@ -93,10 +105,10 @@ def cmd_map(args):
 
 
 def cmd_check(args):
-    rep = build(args)
+    base = _build_at(args, args.base) if args.base else None
+    _, rep = build(args, base=base)
     new, fixed = None, 0
-    if args.base:
-        base = _build_at(args, args.base)
+    if base:
         before = {_key(f) for f in base["findings"]}
         after = {_key(f) for f in rep["findings"]}
         new = [f for f in rep["findings"] if _key(f) not in before]
@@ -107,7 +119,12 @@ def cmd_check(args):
         args.html.write_text(report.to_html(rep), encoding="utf-8")
     if args.markdown:
         args.markdown.write_text(report.to_markdown(rep, new, fixed), encoding="utf-8")
-    if args.format == "github":
+    if args.suggestions:
+        args.suggestions.write_text(json.dumps(report.suggestions(gated, _repo_prefix(args.sources)), indent=1),
+                                    encoding="utf-8")
+    if args.format == "prompt":
+        print(fixes.combined_prompt(gated, " ".join(["skillmap check", *args.sources])))
+    elif args.format == "github":
         print(report.to_github(dict(rep, findings=gated), _repo_prefix(args.sources)))
     elif args.format == "markdown":
         print(report.to_markdown(rep, new, fixed))
@@ -118,6 +135,22 @@ def cmd_check(args):
             print(f"Compared with {args.base}: {len(new)} new findings, {fixed} fixed.")
     levels = {"error": {"error"}, "warning": {"error", "warning"}, "never": set()}[args.fail_on]
     return 1 if any(f["severity"] in levels for f in gated) else 0
+
+
+def cmd_fix(args):
+    base = _build_at(args, args.base) if args.base else None
+    inv, rep = build(args, base=base)
+    diff, applied, unresolved = fixes.apply(inv, rep["findings"], write=args.write)
+    if diff:
+        print(diff, end="")
+    verb = "Applied" if args.write else "Would apply"
+    print(f"\n{verb} {applied} fix{'es' if applied != 1 else ''}." + ("" if args.write or not applied else
+                                                                    " Run again with --write to apply."))
+    for f in unresolved:
+        options = ", ".join(f["fix"]["candidates"]) or "no close match"
+        where = f"{f['file']}:{f['line']}" if f.get("line") else f["file"]
+        print(f"  needs a human: {where} {f['ref']} ({options})")
+    return 0
 
 
 def cmd_find(args):
@@ -184,5 +217,5 @@ def _build_at(args, ref):
             t.extractall(Path(tmp) / "tree", **safe)
         moved = [Path(tmp) / "tree" / os.path.relpath(Path(s).resolve(), root) for s in sources]
         if not all(p.is_dir() for p in moved):  # the folder is new in this change: nothing to compare with
-            return {"findings": []}
-        return build(args, [str(p) for p in moved])
+            return {"findings": [], "nodes": []}
+        return build(args, [str(p) for p in moved])[1]

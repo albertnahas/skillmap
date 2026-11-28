@@ -26,6 +26,9 @@ inputs:
   comment:
     description: Post or update one summary comment on the pull request
     default: "true"
+  suggest:
+    description: Post one-click suggested changes on the diff for new errors with a single clear fix
+    default: "true"
   github-token:
     description: Token for the pull request comment
     default: ${{ github.token }}
@@ -74,7 +77,8 @@ runs:
         CLASSIFY: ${{ inputs.classify }}
       run: |
         args=(check "$SCAN_PATH" --fail-on "$FAIL_ON" --format github
-              --html "$RUNNER_TEMP/skillmap.html" --markdown "$RUNNER_TEMP/skillmap.md" --json "$RUNNER_TEMP/skillmap.json")
+              --html "$RUNNER_TEMP/skillmap.html" --markdown "$RUNNER_TEMP/skillmap.md" --json "$RUNNER_TEMP/skillmap.json"
+              --suggestions "$RUNNER_TEMP/skillmap-suggestions.json")
         if [ -n "$BASE" ]; then
           git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
           args+=(--base "$BASE")
@@ -115,6 +119,25 @@ runs:
         else
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
         fi
+
+    - name: Suggest fixes on the diff
+      if: always() && inputs.suggest == 'true' && github.event.pull_request.number && steps.check.outputs.code != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        # One-click suggestions only work on lines the pull request touches; GitHub rejects the others,
+        # and those fixes stay listed in the summary comment (and `skillmap fix --write` applies them).
+        existing=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/comments" --paginate --jq '.[].body' | grep -o '<!-- skillmap-fix [^>]*-->' || true)
+        python -c "import json,sys; [print(json.dumps(s)) for s in json.load(open(sys.argv[1]))]" "$RUNNER_TEMP/skillmap-suggestions.json" |
+        while IFS= read -r s; do
+          marker=$(jq -r '.body | split("\n")[0]' <<< "$s")
+          grep -qF -- "$marker" <<< "$existing" && continue
+          jq '{body, path, line, side: "RIGHT", commit_id: env.HEAD_SHA}' <<< "$s" |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pulls/$PR/comments" --input - > /dev/null 2>&1 || true
+        done
 
     - name: Gate
       shell: bash

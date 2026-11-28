@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from . import __version__, similarity
+from . import __version__, fixes, similarity
 
 RULES = {
     "broken-skill-ref": ("error", "Calls a skill, agent or command that does not exist"),
@@ -22,7 +22,7 @@ REFERENCE_TYPES = ("invokes", "handoff", "mentions", "reads-file", "shared-copy"
 SIMILAR_TEXT, SIMILAR_TRIGGER, HUB_PLUGINS = 0.55, 0.5, 5
 
 
-def build(inv, res, mode="static", config=None):
+def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillmap check"):
     config = config or {}
     ignore = config.get("ignore", [])
     nodes = inv.nodes
@@ -63,7 +63,9 @@ def build(inv, res, mode="static", config=None):
             if dep not in listed:
                 first = p.nodes[0].id if p.nodes else None
                 if first:
-                    add("broken-dependency", first, f"{p.name} declares a dependency on {dep}, which no marketplace lists", ref=dep)
+                    manifest = p.root / ".claude-plugin" / "plugin.json"
+                    add("broken-dependency", first, f"{p.name} declares a dependency on {dep}, which no marketplace lists",
+                        ref=dep, path=_rel(manifest, p.nodes[0].base))
     uses = defaultdict(Counter)
     for e in edges:
         if e["type"] in ("invokes", "reads-file") and e["settled"]:
@@ -97,6 +99,7 @@ def build(inv, res, mode="static", config=None):
                 {e["source"] for e in edges if e["target"] == k and e["type"] in REFERENCE_TYPES}))
 
     findings.sort(key=lambda f: (("error", "warning", "info").index(f["severity"]), f["rule"], f["node"]))
+    fixes.annotate(inv, findings, renames, check_cmd)
     sev = Counter(f["severity"] for f in findings)
     kinds = Counter(n.kind for n in nodes.values())
     return {
@@ -114,12 +117,20 @@ def build(inv, res, mode="static", config=None):
                   for n in nodes.values()],
         "edges": edges,
         "findings": findings,
+        "prompt": fixes.combined_prompt(findings, check_cmd),
         "cycles": cycles,
         "rules": {k: {"severity": v[0], "summary": v[1]} for k, v in RULES.items()},
         "stats": {"nodes": len(nodes), "skills": kinds["skill"], "agents": kinds["agent"], "commands": kinds["command"],
                   "plugins": sum(1 for p in inv.plugins.values() if p.nodes), "edges": len(edges),
                   "errors": sev["error"], "warnings": sev["warning"], "infos": sev["info"]},
     }
+
+
+def _rel(path, base):
+    try:
+        return str(path.relative_to(base))
+    except ValueError:
+        return str(path)
 
 
 def _edge(l):

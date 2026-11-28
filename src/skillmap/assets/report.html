@@ -177,8 +177,10 @@ details.rule>summary .count{margin-left:auto}
 .det h4{font-size:12px;margin:8px 0 2px;display:flex;align-items:center;gap:6px}
 .det p{margin:6px 0;overflow-wrap:anywhere}
 .det .meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--muted)}
-.copyrow{display:flex;align-items:center;gap:6px;margin:8px 0;padding:4px 4px 4px 10px;background:var(--panel-2);border-radius:7px}
+.copyrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;padding:4px 4px 4px 10px;background:var(--panel-2);border-radius:7px}
 .copyrow code{flex:1}
+.fixrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.copybox{flex-basis:100%;min-height:120px;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:8px}
 .linklist{list-style:none;margin:0;padding:0}
 .linklist li{padding:2px 0}
 .evidence{font-size:12px;color:var(--muted);margin-left:22px;overflow-wrap:anywhere}
@@ -412,6 +414,7 @@ function buildModel(d) {
   });
   return {
     nodes, byId, edges, findings, markets, plugins,
+    prompt: d.prompt || '',
     drawn: [...plugins.values()].filter(p => p.nodes.length),
   };
 }
@@ -816,9 +819,11 @@ function renderFindings() {
     $('#panel-findings').innerHTML = `<p class="muted">${M.findings.length ? 'No findings match the current filters.' : 'No findings. Every reference resolves.'}</p>`;
     return;
   }
+  const copyAll = M.prompt && M.findings.some(f => f.prompt)
+    ? `<div class="fixrow"><button type="button" class="btn" data-copy-all-prompts>Copy fix prompt for all errors</button><span class="muted">For Claude Code, or <code>skillmap check --format prompt</code>.</span></div>` : '';
   const bySev = groupBy(visibleFindings, f => f.sev);
   const selIdx = state.sel && state.sel.type === 'finding' ? state.sel.id : -1;
-  $('#panel-findings').innerHTML = SEVERITIES.filter(s => bySev.has(s.id)).map(s => {
+  $('#panel-findings').innerHTML = copyAll + SEVERITIES.filter(s => bySev.has(s.id)).map(s => {
     const list = bySev.get(s.id);
     const byRule = [...groupBy(list, f => f.rule)].sort((a, b) => b[1].length - a[1].length || cmp(a[0], b[0]));
     return `<section class="sevsec" aria-label="${s.plural}"><h3>${sevBadge(s.id)} <span class="count">${list.length.toLocaleString()}</span></h3>${byRule.map(([rule, fs]) => {
@@ -862,8 +867,16 @@ function findingCard(f, withSubject) {
     ${withSubject && f.node ? `<div>${nodeBtn(f.node)}</div>` : ''}
     <p>${esc(f.message)}</p>
     ${RULES[f.rule] ? `<p class="muted">${esc(RULES[f.rule])}</p>` : ''}
-    ${f.ref || f.path ? `<dl class="kv">${f.ref ? `<dt>Reference</dt><dd><code>${esc(f.ref)}</code></dd>` : ''}${f.path ? `<dt>At</dt><dd>${location_(f)}</dd>` : ''}</dl>` : ''}
+    ${f.ref || f.path ? `<dl class="kv">${f.ref ? `<dt>Reference</dt><dd><code>${esc(f.ref)}</code></dd>` : ''}${f.path ? `<dt>At</dt><dd>${location_(f)}</dd>` : ''}${fixLine(f)}</dl>` : ''}
+    ${f.prompt ? `<div class="fixrow"><button type="button" class="btn" data-copy-prompt="${f.i}">Copy fix prompt</button><span class="muted">Paste it into Claude Code.</span></div>` : ''}
   </div>`;
+}
+
+function fixLine(f) {
+  const fix = f.fix || {};
+  if (fix.to) return `<dt>Fix</dt><dd>replace with <code>${esc(fix.to)}</code> <span class="muted">(skillmap fix --write)</span></dd>`;
+  if (fix.candidates && fix.candidates.length) return `<dt>Maybe</dt><dd>${fix.candidates.map(c => `<code>${esc(c)}</code>`).join(', ')}</dd>`;
+  return '';
 }
 
 function findingDetails(f) {
@@ -999,12 +1012,14 @@ function onHashChange() {
 }
 
 function onPanelClick(ev) {
-  const t = ev.target.closest('[data-node],[data-plugin],[data-finding],[data-copy],[data-back-findings],[data-clear-plugins]');
+  const t = ev.target.closest('[data-node],[data-plugin],[data-finding],[data-copy],[data-copy-prompt],[data-copy-all-prompts],[data-back-findings],[data-clear-plugins]');
   if (!t) return;
   if (t.dataset.node) select({type: 'node', id: t.dataset.node});
   else if (t.dataset.plugin) select({type: 'plugin', id: t.dataset.plugin});
   else if (t.dataset.finding) select({type: 'finding', id: Number(t.dataset.finding)});
   else if (t.dataset.copy) copyText(t.dataset.copy, t);
+  else if (t.dataset.copyPrompt) copyText(M.findings[Number(t.dataset.copyPrompt)].prompt, t, 'the fix prompt');
+  else if (t.hasAttribute('data-copy-all-prompts')) copyText(M.prompt, t, 'the fix prompt for all errors');
   else if (t.hasAttribute('data-back-findings')) backToFindings();
   else if (t.hasAttribute('data-clear-plugins')) { state.plugins.clear(); applyFilters({refit: true}); }
 }
@@ -1015,17 +1030,26 @@ function backToFindings() {
   (item || $('#tab-findings')).focus();
 }
 
-async function copyText(text, btn) {
+async function copyText(text, btn, what = text) {
+  const label = btn.textContent;
   try {
     await navigator.clipboard.writeText(text);
     btn.textContent = 'Copied';
-    announce(`Copied ${text}`);
-  } catch {
+    announce(`Copied ${what}`);
+  } catch {  // no clipboard access (sandboxed or insecure page): show the text, selected, to copy by hand
+    const box = document.createElement('textarea');
+    box.className = 'copybox';
+    box.readOnly = true;
+    box.value = text;
+    box.setAttribute('aria-label', `Press Cmd or Ctrl+C to copy ${what}`);
+    btn.parentElement.querySelector('.copybox')?.remove();
+    btn.parentElement.append(box);
+    box.focus();
+    box.select();
     btn.textContent = 'Press Cmd/Ctrl+C';
-    const code = btn.previousElementSibling;
-    getSelection().selectAllChildren(code);
+    announce(`Clipboard unavailable: ${what} is selected, press Cmd or Ctrl+C`);
   }
-  setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+  setTimeout(() => { btn.textContent = label; }, 1500);
 }
 
 function announce(text) { $('#live').textContent = text; }

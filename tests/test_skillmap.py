@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from skillmap import analyze, cli, discover, frontmatter, links, report
+from skillmap import analyze, cli, discover, fixes, frontmatter, links, report
 
 ACME = Path(__file__).parent / "fixtures" / "acme"
 
@@ -133,6 +133,117 @@ class CheckBaseTest(unittest.TestCase):
             self.assertIn("core:formatter", out.getvalue())
             self.assertIn("new findings", out.getvalue())
             self.assertNotIn("ledger", out.getvalue(), "old errors are not reported again")
+
+
+
+def renamed_repo(tmp):
+    """The acme marketplace in git, then `core:formatter` renamed to `money-formatter` (uncommitted)."""
+    repo = Path(tmp) / "repo"
+    shutil.copytree(ACME, repo)
+    git = lambda *a: subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=repo, check=True,
+                                    capture_output=True)
+    git("init", "-q", "-b", "main")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    skill = repo / "plugins" / "core" / "skills" / "formatter" / "SKILL.md"
+    skill.write_text(skill.read_text().replace("name: formatter", "name: money-formatter"))
+    return repo
+
+
+def run(*argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = cli.main(list(argv))
+    return code, out.getvalue()
+
+
+class FixTest(unittest.TestCase):
+    def test_dry_run_shows_diff_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            caller = repo / "plugins" / "billing" / "skills" / "invoice-writer" / "SKILL.md"
+            before = caller.read_text()
+            code, out = run("fix", str(repo))
+            self.assertEqual(code, 0)
+            self.assertIn("+allowed-tools: Read, Skill(core:money-formatter)", out)
+            self.assertIn("Would apply 2 fixes", out)
+            self.assertEqual(caller.read_text(), before)
+
+    def test_write_applies_and_the_check_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            run("fix", str(repo), "--write")
+            self.assertIn("Skill(core:money-formatter)", (repo / "plugins" / "core" / "agents" / "proofreader.md").read_text())
+            code, out = run("check", str(repo), "--base", "main")
+            self.assertEqual(code, 0, out)
+
+    def test_never_guesses_between_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            twin = repo / "plugins" / "core" / "skills" / "date-formatter"
+            twin.mkdir()
+            (twin / "SKILL.md").write_text("---\nname: date-formatter\ndescription: Formats dates.\n---\n")
+            code, out = run("fix", str(repo))
+            self.assertIn("Would apply 0 fixes", out)
+            self.assertIn("core:date-formatter", out)
+            self.assertIn("core:money-formatter", out)
+
+    def test_rename_from_base_is_certain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            twin = repo / "plugins" / "core" / "skills" / "date-formatter"
+            twin.mkdir()
+            (twin / "SKILL.md").write_text("---\nname: date-formatter\ndescription: Formats dates.\n---\n")
+            code, out = run("fix", str(repo), "--base", "main")
+            self.assertIn("Would apply 2 fixes", out)
+
+    def test_close_name_is_only_a_candidate(self):
+        rep = scan(ACME)
+        archive = next(f for f in rep["findings"] if f.get("ref") == "core:archive-old")
+        self.assertNotIn("to", archive["fix"])
+        self.assertEqual(archive["fix"]["candidates"], ["core:archive"])
+
+
+class SuggestionTest(unittest.TestCase):
+    def test_one_click_suggestion_for_a_single_clear_fix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            out = Path(tmp) / "s.json"
+            run("check", str(repo), "--base", "main", "--suggestions", str(out))
+            items = json.loads(out.read_text())
+            self.assertEqual(len(items), 2)
+            first = next(i for i in items if i["path"].endswith("invoice-writer/SKILL.md"))
+            self.assertEqual(first["line"], 7)
+            self.assertIn("```suggestion\nallowed-tools: Read, Skill(core:money-formatter)\n```", first["body"])
+            self.assertTrue(first["body"].startswith("<!-- skillmap-fix "))
+
+    def test_summary_comment_shows_the_fix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            code, out = run("check", str(repo), "--base", "main", "--format", "markdown")
+            self.assertIn("✔ `core:money-formatter`", out)
+            self.assertIn("skillmap fix --write", out)
+
+
+class PromptTest(unittest.TestCase):
+    def test_each_error_has_a_prompt(self):
+        rep = scan(ACME)
+        broken = next(f for f in rep["findings"] if f.get("ref") == "references/terms.md")
+        self.assertIn("plugins/billing/skills/invoice-writer/SKILL.md, line 17", broken["prompt"])
+        self.assertIn("skillmap check", broken["prompt"])
+        self.assertTrue(all("prompt" not in f for f in rep["findings"] if f["severity"] != "error"))
+
+    def test_combined_prompt_for_claude(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            code, out = run("check", str(repo), "--base", "main", "--format", "prompt")
+            self.assertTrue(out.startswith("Fix these 2 broken references"))
+            self.assertIn("Likely fix: replace `core:formatter` with `core:money-formatter`.", out)
+
+    def test_map_carries_the_prompts(self):
+        html = report.to_html(scan(ACME))
+        self.assertIn("data-copy-all-prompts", html)
+        self.assertIn("Fix these", html)
 
 
 if __name__ == "__main__":

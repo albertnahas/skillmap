@@ -67,15 +67,40 @@ def to_markdown(report, new=None, fixed=0, limit=50):
              f"{s['skills']} skills, {s['agents']} agents, {s['commands']} commands in {s['plugins']} plugins; "
              f"{s['errors']} errors and {s['warnings']} warnings in total ({report['mode']} mode).", ""]
     if items:
-        lines += ["| | Rule | Where | Finding |", "|---|---|---|---|"]
+        lines += ["| | Rule | Where | Finding | Fix |", "|---|---|---|---|---|"]
         for f in items[:limit]:
             where = f"`{f['path']}:{f['line']}`" if f.get("line") else ""
-            lines.append(f"| {ICON[f['severity']]} | `{f['rule']}` | `{node_label(report, f['node'])}` {where} | {_md(f['message'])} |")
+            lines.append(f"| {ICON[f['severity']]} | `{f['rule']}` | `{node_label(report, f['node'])}` {where} "
+                         f"| {_md(f['message'])} | {_fix_cell(f)} |")
         if len(items) > limit:
             lines.append(f"\n… and {len(items) - limit} more in the report artifact.")
+        if any((f.get("fix") or {}).get("to") for f in items):
+            lines += ["", "Apply every fix marked ✔ with `skillmap fix --write`, or commit the suggestions on the diff."]
     else:
         lines.append("No new errors or warnings." if new is not None else "No errors or warnings.")
     return "\n".join(lines)
+
+
+def suggestions(findings, prefix=""):
+    """GitHub review comments with a one-click suggested change, for errors that have a single clear fix."""
+    out = []
+    for f in findings:
+        fix = f.get("fix") or {}
+        if fix.get("line_after") is None or not f.get("line"):
+            continue
+        body = (f"<!-- skillmap-fix {f['rule']} {f['ref']} -->\n**skillmap** `{f['rule']}`: {f['message']}. "
+                f"Suggested fix: `{fix['to']}`.\n\n```suggestion\n{fix['line_after']}\n```")
+        out.append({"path": f"{prefix}{f['path']}", "line": f["line"], "body": body})
+    return out
+
+
+def _fix_cell(f):
+    fix = f.get("fix") or {}
+    if fix.get("to"):
+        return f"✔ `{fix['to']}`"
+    if fix.get("candidates"):
+        return "one of " + ", ".join(f"`{c}`" for c in fix["candidates"][:3])
+    return ""
 
 
 def _levels(min_severity):
