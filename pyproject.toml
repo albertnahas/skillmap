@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skillmap"
+version = "0.1.0"
+description = "Map and check how Claude Code skills, agents and commands depend on each other"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+dependencies = []
+keywords = ["claude-code", "skills", "plugins", "dependency-graph", "linter"]
+classifiers = ["Programming Language :: Python :: 3", "Environment :: Console", "Topic :: Software Development :: Quality Assurance"]
+
+[project.scripts]
+skillmap = "skillmap.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/albertnahas/skillmap"
+
+[tool.setuptools.package-data]
+skillmap = ["assets/*.html"]

@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --quiet .
+      - run: python -m unittest discover -s tests -v
+
+  action:
+    # dogfood: the action on the synthetic marketplace, which has planted errors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        id: skillmap
+        with:
+          path: tests/fixtures/acme
+          base: ""
+          fail-on: never
+          comment: "false"
+      - name: The planted errors are found
+        run: test "${{ steps.skillmap.outputs.errors }}" -ge 3

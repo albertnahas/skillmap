@@ -1,0 +1,9 @@
+{
+  "name": "acme",
+  "owner": {"name": "Acme"},
+  "plugins": [
+    {"name": "billing", "source": "./plugins/billing"},
+    {"name": "core", "source": "./plugins/core"},
+    {"name": "crm", "source": {"source": "github", "repo": "acme/crm-plugin"}}
+  ]
+}

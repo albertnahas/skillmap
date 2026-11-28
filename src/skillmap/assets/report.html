@@ -1,0 +1,1680 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>skillmap report</title>
+<link rel="icon" href="data:,">
+<script>try{const t=localStorage.getItem('skillmap-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{
+  --bg:#f5f6f8;--panel:#ffffff;--panel-2:#eef0f3;--ink:#15181e;--muted:#4f5763;--line:#d3d8df;
+  --accent:#1d5bd6;--accent-ink:#ffffff;--accent-soft:rgba(29,91,214,.12);
+  --err:#b3261e;--warn:#8a5000;--info:#4a5260;--err-soft:#fdecea;--warn-soft:#fdf2e1;--info-soft:#eef0f3;
+  --plugin-s:60%;--plugin-l:35%;--shadow:0 6px 24px rgba(15,20,30,.14);
+  --e-invokes:#2463eb;--e-handoff:#c2560c;--e-mentions:#6b7280;--e-reads-file:#0e7f8c;
+  --e-shared-copy:#2f855a;--e-similar:#7c3aed;--e-trigger-overlap:#b8169f;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#0e1116;--panel:#161a21;--panel-2:#1e232c;--ink:#e6e9ef;--muted:#a7afbc;--line:#2e3540;
+  --accent:#7eaaff;--accent-ink:#0b1020;--accent-soft:rgba(126,170,255,.16);
+  --err:#ff8a80;--warn:#f5b94a;--info:#aab3c2;--err-soft:#3a1d1c;--warn-soft:#33260f;--info-soft:#1e232c;
+  --plugin-s:62%;--plugin-l:66%;--shadow:0 6px 24px rgba(0,0,0,.5);
+  --e-invokes:#6ea0ff;--e-handoff:#f59e5b;--e-mentions:#9aa3b2;--e-reads-file:#4cc3cf;
+  --e-shared-copy:#5fcf8f;--e-similar:#b49cff;--e-trigger-overlap:#ec7be8;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1116;--panel:#161a21;--panel-2:#1e232c;--ink:#e6e9ef;--muted:#a7afbc;--line:#2e3540;
+  --accent:#7eaaff;--accent-ink:#0b1020;--accent-soft:rgba(126,170,255,.16);
+  --err:#ff8a80;--warn:#f5b94a;--info:#aab3c2;--err-soft:#3a1d1c;--warn-soft:#33260f;--info-soft:#1e232c;
+  --plugin-s:62%;--plugin-l:66%;--shadow:0 6px 24px rgba(0,0,0,.5);
+  --e-invokes:#6ea0ff;--e-handoff:#f59e5b;--e-mentions:#9aa3b2;--e-reads-file:#4cc3cf;
+  --e-shared-copy:#5fcf8f;--e-similar:#b49cff;--e-trigger-overlap:#ec7be8;
+  color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip{position:absolute;left:8px;top:-40px;z-index:50;background:var(--accent);color:var(--accent-ink);padding:6px 10px;border-radius:6px}
+.skip:focus{top:8px}
+.muted{color:var(--muted)}
+code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+.btn,.icon-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;min-width:28px;padding:3px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);cursor:pointer}
+.btn:hover,.icon-btn:hover{background:var(--panel-2)}
+.btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.icon-btn{padding:0;width:32px;height:32px;font-size:16px}
+.link{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:2px 4px;margin:0 -4px;border:0;background:none;cursor:pointer;text-align:left;border-radius:5px;max-width:100%}
+.link:hover{background:var(--accent-soft)}
+.link .nm{font-weight:600;overflow-wrap:anywhere}
+
+/* app shell */
+.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);min-width:0}
+.brand{min-width:0;flex:1 1 320px}
+.brand h1{font-size:15px;margin:0;display:inline}
+.summary{margin:2px 0 0;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center}
+.summary b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pop{position:relative;display:inline-block}
+.pop summary{cursor:pointer;list-style:none;min-height:24px;display:inline-flex;align-items:center;gap:4px;border-radius:5px;padding:0 4px;margin:0 -4px}
+.pop summary::-webkit-details-marker{display:none}
+.pop summary:hover{background:var(--panel-2)}
+.pop .pop-body{position:absolute;z-index:30;top:100%;left:0;margin-top:4px;width:min(340px,80vw);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px 12px;box-shadow:var(--shadow)}
+.pop .pop-body ul{margin:0;padding-left:16px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"]{border-width:2px;padding:1px 9px}
+.chip.sev-error{color:var(--err);background:var(--err-soft);border-color:var(--err)}
+.chip.sev-warning{color:var(--warn);background:var(--warn-soft);border-color:var(--warn)}
+.chip.sev-info{color:var(--info);background:var(--info-soft)}
+.chip b{font-weight:700}
+.search{position:relative;flex:0 1 320px;min-width:180px}
+.search input::placeholder,.filter-input::placeholder{color:var(--muted);opacity:1}
+.search input{width:100%;min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.listbox{position:absolute;z-index:40;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;max-height:min(420px,60vh);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}
+.listbox li{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 8px;border-radius:6px;cursor:pointer}
+.listbox li[aria-selected="true"]{background:var(--accent-soft);outline:2px solid var(--accent);outline-offset:-2px}
+.listbox li .nm{font-weight:600}
+.listbox li .sub{color:var(--muted);margin-left:auto;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50%}
+.listbox .note{cursor:default;color:var(--muted)}
+.actions{display:flex;gap:6px;align-items:center}
+.layout{display:grid;grid-template-columns:272px minmax(0,1fr) 360px;min-height:0}
+.panel{background:var(--panel);overflow:auto;min-height:0;overscroll-behavior:contain}
+#filters{border-right:1px solid var(--line);padding:10px 12px 16px}
+#side{border-left:1px solid var(--line);display:flex;flex-direction:column}
+.panel-head{display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:4px}
+.panel-head h2{font-size:13px;margin:0}
+.narrow-only{display:none}
+
+/* filters */
+fieldset{border:0;padding:0;margin:12px 0 0;min-width:0}
+legend{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0;margin-bottom:4px}
+.opt{display:flex;align-items:center;gap:8px;min-height:26px;padding:1px 4px;border-radius:5px;cursor:pointer}
+.opt:hover{background:var(--panel-2)}
+.opt[hidden]{display:none}
+.opt input{margin:0;width:16px;height:16px;accent-color:var(--accent);flex:none}
+.opt .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-facet="etype"] .opt .lbl{white-space:normal}
+.opt .hint{color:var(--muted);font-size:12px}
+.count{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+.scroll{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:2px;margin-top:4px}
+.filter-input{width:100%;min-height:28px;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+.selnote{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;font-size:12px;color:var(--muted);min-height:24px}
+.swatch{width:18px;height:0;border-top:3px solid var(--c);flex:none;border-radius:2px}
+.swatch.dashed{border-top-style:dashed}
+.shape{flex:none;color:var(--muted)}
+.pdot{width:10px;height:10px;border-radius:50%;flex:none;background:hsl(var(--h) var(--plugin-s) var(--plugin-l))}
+.legend{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.legend ul{list-style:none;margin:0;padding:0;display:grid;gap:3px}
+.legend li{display:flex;align-items:center;gap:8px}
+.ring{width:12px;height:12px;border-radius:50%;flex:none;border:2.5px solid var(--c)}
+
+/* map */
+main{position:relative;min-width:0;min-height:0;outline:none}
+#map-view,#list-view{position:absolute;inset:0}
+#canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#canvas.dragging{cursor:grabbing}
+#canvas.over-node{cursor:pointer}
+#canvas:focus-visible{outline-offset:-3px}
+.map-status{position:absolute;left:12px;bottom:12px;padding:3px 8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:4px}
+.zoom .icon-btn{box-shadow:var(--shadow)}
+.tooltip{position:absolute;z-index:20;pointer-events:none;max-width:320px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;box-shadow:var(--shadow)}
+.tooltip .nm{font-weight:700;display:block;overflow-wrap:anywhere}
+.tooltip .sub{color:var(--muted);font-size:12px}
+.empty{padding:32px;color:var(--muted);max-width:560px}
+
+/* list view */
+#list-view{display:flex;flex-direction:column;background:var(--bg)}
+#list-view[hidden]{display:none}
+.list-bar{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.list-bar input{flex:0 1 320px}
+.table-wrap{overflow:auto;flex:1}
+table{border-collapse:collapse;width:100%;min-width:620px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:3px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+thead th{position:sticky;top:0;background:var(--panel);z-index:1;padding:0}
+thead th button{width:100%;min-height:32px;padding:4px 10px;border:0;background:none;text-align:left;font-weight:700;cursor:pointer;display:flex;gap:4px;align-items:center}
+thead th button:hover{background:var(--panel-2)}
+td.num,th.num button{text-align:right;justify-content:flex-end}
+td.num{text-align:right}
+tbody tr.is-sel{background:var(--accent-soft)}
+tbody th{font-weight:400;min-width:170px}
+tbody td{white-space:nowrap}
+tbody .link .nm{overflow-wrap:normal;word-break:break-word}
+.kindcell{display:inline-flex;align-items:center;gap:6px}
+
+/* side panel */
+.tabs{display:flex;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:2}
+.tabs [role="tablist"]{display:flex;gap:2px}
+.tabs [role="tab"]{min-height:32px;padding:4px 12px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;background:none;cursor:pointer;color:var(--muted);font-weight:600}
+.tabs [role="tab"][aria-selected="true"]{color:var(--ink);border-color:var(--line);background:var(--panel);margin-bottom:-1px}
+.tabs .close{margin-left:auto}
+[role="tabpanel"]{padding:10px 14px 24px;overflow:auto;flex:1;min-height:0}
+.sevsec{margin-bottom:14px}
+.sevsec>h3{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+.sev{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.sev-error{color:var(--err)}.sev-warning{color:var(--warn)}.sev-info{color:var(--info)}
+.sev .ic{font-size:10px}
+details.rule{border:1px solid var(--line);border-radius:8px;margin:6px 0;background:var(--panel)}
+details.rule>summary{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 10px;cursor:pointer;font-weight:600}
+details.rule>summary code{font-weight:600}
+details.rule>summary .count{margin-left:auto}
+.explain{margin:0 10px 6px;color:var(--muted);font-size:12px}
+.flist{list-style:none;margin:0;padding:0 4px 6px}
+.flist li{margin:0}
+.fitem{display:block;width:100%;text-align:left;min-height:32px;padding:5px 8px;border:1px solid transparent;border-radius:6px;background:none;cursor:pointer}
+.fitem:hover{background:var(--panel-2)}
+.fitem[aria-current="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.fitem .nm{font-weight:600;overflow-wrap:anywhere}
+.fitem .msg{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.det h2{font-size:16px;margin:2px 0;overflow-wrap:anywhere;outline:none}
+.det h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 6px;display:flex;gap:6px;align-items:center}
+.det h4{font-size:12px;margin:8px 0 2px;display:flex;align-items:center;gap:6px}
+.det p{margin:6px 0;overflow-wrap:anywhere}
+.det .meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--muted)}
+.copyrow{display:flex;align-items:center;gap:6px;margin:8px 0;padding:4px 4px 4px 10px;background:var(--panel-2);border-radius:7px}
+.copyrow code{flex:1}
+.linklist{list-style:none;margin:0;padding:0}
+.linklist li{padding:2px 0}
+.evidence{font-size:12px;color:var(--muted);margin-left:22px;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--panel-2)}
+.card.sev-error{border-left:4px solid var(--err)}.card.sev-warning{border-left:4px solid var(--warn)}.card.sev-info{border-left:4px solid var(--info)}
+.card .sev{margin-right:6px}
+.card p{color:var(--ink)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0}
+.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+.intro p{color:var(--muted)}
+
+@media (max-width:1200px){.layout{grid-template-columns:240px minmax(0,1fr) 320px}}
+@media (max-width:900px){
+  .narrow-only{display:inline-flex}
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .search{flex:1 1 100%;order:3}
+  .summary .ver,.summary .totals{display:none}
+  .brand h1{margin-right:8px}
+  .brand{flex-basis:100%}
+  .drawer{position:fixed;left:0;right:0;bottom:0;height:min(55vh,620px);z-index:35;border:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;box-shadow:var(--shadow);transform:translateY(105%);visibility:hidden;transition:transform .2s ease,visibility 0s linear .2s}
+  .drawer.open{transform:none;visibility:visible;transition:transform .2s ease}
+}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#canvas">Skip to map</a>
+<div class="app">
+<header class="top">
+  <div class="brand">
+    <h1>skillmap</h1>
+    <div class="summary" id="summary"></div>
+  </div>
+  <div class="chips" id="sev-chips" role="group" aria-label="Show findings by severity"></div>
+  <div class="search" role="search">
+    <label for="search" class="sr-only">Search nodes and plugins</label>
+    <input id="search" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-list" placeholder="Search skills, agents, plugins  ( / )" autocomplete="off" spellcheck="false">
+    <ul id="search-list" class="listbox" role="listbox" aria-label="Search results" hidden></ul>
+  </div>
+  <div class="actions">
+    <button class="btn" id="view-toggle" type="button" aria-pressed="false">List view</button>
+    <button class="btn" id="theme-toggle" type="button"></button>
+    <button class="btn narrow-only" id="open-filters" type="button" aria-controls="filters" aria-expanded="false">Filters</button>
+    <button class="btn narrow-only" id="open-side" type="button" aria-controls="side" aria-expanded="false">Findings</button>
+  </div>
+</header>
+<div class="layout">
+  <aside id="filters" class="panel drawer" aria-labelledby="filters-title">
+    <div class="panel-head">
+      <h2 id="filters-title">Filters</h2>
+      <span>
+        <button class="btn" id="clear-filters" type="button">Clear all</button>
+        <button class="icon-btn narrow-only" type="button" data-close="filters" aria-label="Close filters">&times;</button>
+      </span>
+    </div>
+    <fieldset><legend>Marketplace</legend><div data-facet="market"></div></fieldset>
+    <fieldset>
+      <legend>Plugin</legend>
+      <input id="plugin-q" class="filter-input" type="search" placeholder="Find a plugin" aria-label="Find a plugin in the list">
+      <div class="scroll" data-facet="plugin" role="group" aria-label="Plugins"></div>
+      <div class="selnote" id="plugin-note" aria-live="polite"></div>
+    </fieldset>
+    <fieldset><legend>Kind</legend><div data-facet="kind"></div></fieldset>
+    <fieldset><legend>Link type</legend><div data-facet="etype"></div></fieldset>
+    <fieldset><legend>Severity</legend><div data-facet="sev"></div></fieldset>
+    <fieldset>
+      <legend>Show</legend>
+      <label class="opt"><input type="checkbox" data-toggle="onlyFindings"><span class="lbl">Only nodes with findings</span></label>
+      <label class="opt"><input type="checkbox" data-toggle="neighbours"><span class="lbl">Only the selection and its neighbours</span></label>
+      <label class="opt"><input type="checkbox" data-toggle="settledOnly"><span class="lbl">Settled links only</span></label>
+      <p class="muted" style="margin:2px 4px;font-size:12px">A settled link is an explicit call or file read. Dashed links are guesses from text.</p>
+    </fieldset>
+    <section class="legend" aria-label="Legend">
+      <ul id="legend"></ul>
+    </section>
+  </aside>
+  <main id="main">
+    <section id="map-view" aria-label="Dependency map">
+      <canvas id="canvas" tabindex="0" role="img" aria-label="Dependency map of skills, agents and commands, grouped in one disc per plugin" aria-describedby="map-help"></canvas>
+      <p id="map-help" class="sr-only">Arrow keys pan, plus and minus zoom, 0 fits everything. The List view button shows the same nodes as a table.</p>
+      <div class="map-status" id="map-status"></div>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button class="icon-btn" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <button class="icon-btn" id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+        <button class="icon-btn" id="zoom-fit" type="button" aria-label="Fit to visible nodes">&#x2922;</button>
+      </div>
+      <div class="tooltip" id="tooltip" hidden></div>
+    </section>
+    <section id="list-view" aria-label="Node list" hidden>
+      <div class="list-bar">
+        <input id="list-q" class="filter-input" type="search" placeholder="Filter rows by name, plugin or description" aria-label="Filter rows">
+        <span class="count" id="list-count" aria-live="polite"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Nodes matching the current filters. Column headers sort the table.</caption>
+          <thead><tr id="list-head"></tr></thead>
+          <tbody id="list-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <aside id="side" class="panel drawer" aria-label="Findings and details">
+    <div class="tabs">
+      <div role="tablist" aria-label="Side panel">
+      <button role="tab" type="button" id="tab-findings" aria-controls="panel-findings" aria-selected="true">Findings <span class="count" id="findings-count"></span></button>
+      <button role="tab" type="button" id="tab-details" aria-controls="panel-details" aria-selected="false" tabindex="-1">Details</button>
+      </div>
+      <button class="icon-btn narrow-only close" type="button" data-close="side" aria-label="Close panel">&times;</button>
+    </div>
+    <div role="tabpanel" id="panel-findings" aria-labelledby="tab-findings" tabindex="0"></div>
+    <div role="tabpanel" id="panel-details" aria-labelledby="tab-details" tabindex="0" hidden></div>
+  </aside>
+</div>
+</div>
+<div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<script id="skillmap-data" type="application/json">__SKILLMAP_DATA__</script>
+<script>
+'use strict';
+(() => {
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* ---------- vocabulary (from docs/report-schema.md) ---------- */
+const SEVERITIES = [
+  {id: 'error', label: 'Error', plural: 'errors', icon: '✕'},
+  {id: 'warning', label: 'Warning', plural: 'warnings', icon: '!'},
+  {id: 'info', label: 'Info', plural: 'info', icon: 'i'},
+];
+const SEV_BY_ID = Object.fromEntries(SEVERITIES.map(s => [s.id, s]));
+const RULES = {
+  'broken-skill-ref': 'A skill, agent or command is called by a name that exists nowhere in the scanned sources.',
+  'broken-file-ref': 'A skill tells the agent to read or run a bundled file that is missing.',
+  'broken-dependency': 'plugin.json declares a dependency on a plugin no marketplace lists.',
+  'invocation-loop': 'Skills call each other in a loop, so a run may never stop.',
+  'near-duplicate': 'Two skills have very similar text.',
+  'trigger-overlap': 'Two skills have very similar description and when_to_use, so they compete for the same request.',
+  'undeclared-dependency': 'A plugin calls another plugin without declaring it in plugin.json.',
+  'external-ref': 'A call to a plugin that a marketplace lists but hosts elsewhere (not scanned).',
+  'isolated': 'Nothing links to the skill and it links to nothing.',
+  'hub': 'Many skills depend on this one; renaming it breaks them.',
+};
+const KINDS = [
+  {id: 'skill', label: 'Skill'}, {id: 'agent', label: 'Agent'},
+  {id: 'command', label: 'Command'}, {id: 'external', label: 'External'},
+];
+const EDGE_TYPES = [
+  {id: 'invokes', hint: 'calls it as a step', directed: true},
+  {id: 'handoff', hint: 'sends the user to it', directed: true},
+  {id: 'mentions', hint: 'names it in the text', directed: true},
+  {id: 'reads-file', hint: 'reads or runs its file', directed: true},
+  {id: 'shared-copy', hint: 'synced copy of the same file', directed: true},
+  {id: 'similar', hint: 'very similar text', directed: false},
+  {id: 'trigger-overlap', hint: 'competes for the same request', directed: false},
+];
+const EDGE_BY_ID = Object.fromEntries(EDGE_TYPES.map(t => [t.id, t]));
+const MODES = {
+  static: 'Static: links come only from what the files say (explicit calls, file reads and names in the text). No model was used, so unclear links stay marked as guesses.',
+  classified: 'Classified: a model read the links the text left unclear and labelled each one.',
+};
+const PERSONAL = '(personal)/(personal)';
+const FLY_MS = 400;
+const MIN_K = 0.02, MAX_K = 4;
+
+/* ---------- data ---------- */
+function readData() {
+  try {
+    const d = JSON.parse($('#skillmap-data').textContent);
+    return d && Array.isArray(d.nodes) ? d : null;
+  } catch { return null; }
+}
+
+function groupBy(list, keyFn) {
+  const m = new Map();
+  for (const x of list) {
+    const k = keyFn(x);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(x);
+  }
+  return m;
+}
+
+function hashHue(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0) % 360;
+}
+
+function buildModel(d) {
+  const markets = new Map((d.marketplaces || []).map(m => [m.id, {...m, plugins: []}]));
+  const plugins = new Map((d.plugins || []).map(p => [p.id, {...p, dependencies: p.dependencies || [], nodes: []}]));
+  const nodes = d.nodes.map(n => ({...n, in: Number(n.in) || 0, out: Number(n.out) || 0, outLinks: [], inLinks: [], pairLinks: [], findings: []}));
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  for (const n of nodes) {
+    if (!plugins.has(n.plugin)) {
+      const [market, name] = String(n.plugin).split('/');
+      plugins.set(n.plugin, {id: n.plugin, name: name || n.plugin, marketplace: market, external: false, dependencies: [], nodes: []});
+    }
+    n.p = plugins.get(n.plugin);
+    n.p.nodes.push(n);
+  }
+  for (const p of plugins.values()) {
+    if (!markets.has(p.marketplace)) markets.set(p.marketplace, {id: p.marketplace, name: p.marketplace, external: false, plugins: []});
+    p.m = markets.get(p.marketplace);
+    p.m.plugins.push(p);
+    p.hue = hashHue(p.id);
+  }
+  const edges = [];
+  for (const e of d.edges || []) {
+    const s = byId.get(e.source), t = byId.get(e.target), def = EDGE_BY_ID[e.type];
+    if (!s || !t || !def) continue;
+    const edge = {...e, s, t, def};
+    edges.push(edge);
+    if (def.directed) { s.outLinks.push(edge); t.inLinks.push(edge); }
+    else { s.pairLinks.push(edge); t.pairLinks.push(edge); }
+  }
+  const findings = (d.findings || []).map((f, i) => {
+    const node = byId.get(f.node) || null;
+    const x = {
+      ...f, i, node,
+      plugin: node ? node.p : plugins.get(f.node) || null,
+      related: (f.related || []).map(id => byId.get(id)).filter(Boolean),
+      sev: SEV_BY_ID[f.severity] ? f.severity : 'info',
+    };
+    if (node) node.findings.push(x);
+    return x;
+  });
+  return {
+    nodes, byId, edges, findings, markets, plugins,
+    drawn: [...plugins.values()].filter(p => p.nodes.length),
+  };
+}
+
+/* ---------- layout: sunflower discs placed by a seeded force simulation ---------- */
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+const SPIRAL = 16;
+const nodeRadius = n => 5 + Math.min(7, Math.sqrt(n.in) * 1.6);
+const degree = n => n.in + n.out;
+
+function mulberry32(seed) {
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function layoutDiscs(plugins) {
+  for (const p of plugins) {
+    p.nodes.sort((a, b) => degree(b) - degree(a) || cmp(a.id, b.id));
+    p.nodes.forEach((n, i) => {
+      const r = i ? SPIRAL * Math.sqrt(i) + 6 : 0;
+      n.lx = r * Math.cos(i * GOLDEN);
+      n.ly = r * Math.sin(i * GOLDEN);
+      n.r = nodeRadius(n);
+    });
+    const n = p.nodes.length;
+    p.r = (n > 1 ? SPIRAL * Math.sqrt(n - 1) + 6 : 0) + 24;
+  }
+}
+
+function crossLinks(edges) {
+  const m = new Map();
+  for (const e of edges) {
+    const a = e.s.p, b = e.t.p;
+    if (a === b) continue;
+    const [x, y] = a.idx < b.idx ? [a, b] : [b, a];
+    const key = x.idx * 100003 + y.idx;
+    if (!m.has(key)) m.set(key, {a: x, b: y, w: 0});
+    m.get(key).w++;
+  }
+  return [...m.values()];
+}
+
+function layoutPlugins(plugins, edges) {
+  const rng = mulberry32(0x5ee1);
+  plugins.sort((a, b) => cmp(a.id, b.id)).forEach((p, i) => { p.idx = i; });
+  const links = crossLinks(edges);
+  const groups = [...groupBy(plugins, p => p.marketplace).values()].sort((a, b) => b.length - a.length || cmp(a[0].marketplace, b[0].marketplace));
+  const area = plugins.reduce((s, p) => s + Math.PI * p.r * p.r, 0);
+  const ring = groups.length > 1 ? Math.sqrt(area) * 0.7 : 0;
+  const meanR = Math.sqrt(area / plugins.length / Math.PI);
+  groups.forEach((g, gi) => {
+    const a = (gi / groups.length) * Math.PI * 2;
+    const cx = Math.cos(a) * ring, cy = Math.sin(a) * ring;
+    g.sort((p, q) => q.r - p.r || cmp(p.id, q.id)).forEach((p, j) => {
+      const rr = meanR * 2.2 * Math.sqrt(j);
+      p.x = cx + rr * Math.cos(j * GOLDEN) + rng() - 0.5;
+      p.y = cy + rr * Math.sin(j * GOLDEN) + rng() - 0.5;
+      p.vx = p.vy = 0;
+    });
+  });
+  const ITER = 320;
+  for (let it = 0; it < ITER; it++) {
+    const alpha = 1 - it / ITER;
+    for (const {a, b, w} of links) {
+      const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 1;
+      const f = ((dist - (a.r + b.r + 30)) / dist) * 0.03 * Math.min(1, Math.log1p(w) / 2.5) * alpha;
+      a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
+    }
+    for (const g of groups) {
+      let cx = 0, cy = 0;
+      for (const p of g) { cx += p.x; cy += p.y; }
+      cx /= g.length; cy /= g.length;
+      for (const p of g) { p.vx += (cx - p.x) * 0.02 * alpha; p.vy += (cy - p.y) * 0.02 * alpha; }
+    }
+    for (const p of plugins) {
+      p.vx -= p.x * 0.004 * alpha; p.vy -= p.y * 0.004 * alpha;
+      p.x += p.vx; p.y += p.vy; p.vx *= 0.55; p.vy *= 0.55;
+    }
+    separate(plugins, rng);
+  }
+  for (let it = 0; it < 120; it++) separate(plugins, rng);
+}
+
+// Position-based collision; discs of different marketplaces keep a wider gap so groups read as islands.
+function separate(plugins, rng) {
+  for (let i = 0; i < plugins.length; i++) {
+    const a = plugins[i];
+    for (let j = i + 1; j < plugins.length; j++) {
+      const b = plugins[j];
+      const gap = a.marketplace === b.marketplace ? 14 : 70;
+      const min = a.r + b.r + gap;
+      let dx = b.x - a.x, dy = b.y - a.y;
+      if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
+      let dist = Math.hypot(dx, dy);
+      if (dist >= min) continue;
+      if (dist < 1e-6) { dx = rng() - 0.5; dy = rng() - 0.5; dist = Math.hypot(dx, dy); }
+      const push = (min - dist) / dist, wa = b.r * b.r / (a.r * a.r + b.r * b.r);
+      a.x -= dx * push * wa; a.y -= dy * push * wa;
+      b.x += dx * push * (1 - wa); b.y += dy * push * (1 - wa);
+    }
+  }
+}
+
+function layout(model) {
+  layoutDiscs(model.drawn);
+  layoutPlugins(model.drawn, model.edges);
+  for (const n of model.nodes) { n.x = n.p.x + n.lx; n.y = n.p.y + n.ly; }
+  for (const e of model.edges) {
+    const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y;
+    e.cx = (e.s.x + e.t.x) / 2 + dy * 0.12;
+    e.cy = (e.s.y + e.t.y) / 2 - dx * 0.12;
+    e.x0 = Math.min(e.s.x, e.t.x, e.cx); e.x1 = Math.max(e.s.x, e.t.x, e.cx);
+    e.y0 = Math.min(e.s.y, e.t.y, e.cy); e.y1 = Math.max(e.s.y, e.t.y, e.cy);
+  }
+}
+
+/* ---------- start ---------- */
+const DATA = readData();
+if (!DATA) {
+  $('#main').innerHTML = '<p class="empty">This report has no data. Run <code>skillmap</code> again to regenerate it.</p>';
+  return;
+}
+const M = buildModel(DATA);
+layout(M);
+
+const state = {
+  markets: new Set(M.markets.keys()),
+  plugins: new Set(),
+  kinds: new Set(KINDS.map(k => k.id)),
+  etypes: new Set(EDGE_TYPES.map(t => t.id)),
+  sev: new Set(SEVERITIES.map(s => s.id)),
+  onlyFindings: false, neighbours: false, settledOnly: false,
+  sel: null,
+  pluginQ: '',
+  list: {q: '', sort: 'name', dir: 1},
+  view: 'map',
+  tab: 'findings',
+};
+let core = null;   // Set of nodes the selection is about
+let focus = null;  // core plus 1-hop neighbours
+let hiCore = null, hiFocus = null;  // core/focus for highlighting; null when filters hide the whole selection
+let visibleNodes = [];
+let visibleFindings = [];
+
+/* ---------- theme ---------- */
+const T = {};
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+const effectiveTheme = () => document.documentElement.dataset.theme || (darkQuery.matches ? 'dark' : 'light');
+
+function readTokens() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['bg', 'panel', 'ink', 'muted', 'line', 'accent', 'err', 'warn', 'plugin-s', 'plugin-l']) T[k] = cs.getPropertyValue('--' + k).trim();
+  T.edge = Object.fromEntries(EDGE_TYPES.map(t => [t.id, cs.getPropertyValue('--e-' + t.id).trim()]));
+  for (const p of M.plugins.values()) {
+    p.color = `hsl(${p.hue} ${T['plugin-s']} ${T['plugin-l']})`;
+    p.tint = `hsla(${p.hue} ${T['plugin-s']} ${T['plugin-l']} / .07)`;
+  }
+  const dark = effectiveTheme() === 'dark';
+  const btn = $('#theme-toggle');
+  btn.textContent = dark ? 'Light theme' : 'Dark theme';
+  btn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+  invalidate();
+}
+
+function toggleTheme() {
+  const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('skillmap-theme', next); } catch { /* storage unavailable */ }
+  readTokens();
+}
+
+/* ---------- small HTML helpers ---------- */
+function shapeSvg(kind, size = 12) {
+  const s = size, h = s / 2;
+  const body = {
+    skill: `<circle cx="${h}" cy="${h}" r="${h - 1}" fill="currentColor"/>`,
+    agent: `<rect x="1" y="1" width="${s - 2}" height="${s - 2}" fill="currentColor"/>`,
+    command: `<path d="M${h} 1 L${s - 1} ${s - 1} L1 ${s - 1}Z" fill="currentColor"/>`,
+    external: `<circle cx="${h}" cy="${h}" r="${h - 1.5}" fill="none" stroke="currentColor" stroke-width="1.5"/>`,
+  }[kind] || `<circle cx="${h}" cy="${h}" r="${h - 1}" fill="currentColor"/>`;
+  return `<svg class="shape" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" aria-hidden="true">${body}</svg>`;
+}
+const kindLabel = k => (KINDS.find(x => x.id === k) || {label: k}).label;
+const sevBadge = sev => `<span class="sev sev-${sev}"><span class="ic" aria-hidden="true">${SEV_BY_ID[sev].icon}</span>${SEV_BY_ID[sev].label}</span>`;
+const typedName = n => (n.kind === 'external' || n.p.id === PERSONAL ? n.name : `${n.p.name}:${n.name}`);
+const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const location_ = x => (x.path ? `<code>${esc(x.path)}${x.line ? ':' + esc(x.line) : ''}</code>` : '');
+const nodeBtn = n => `<button type="button" class="link" data-node="${esc(n.id)}">${shapeSvg(n.kind)}<span class="nm">${esc(n.name)}</span> <span class="muted">${esc(n.p.name)}</span></button>`;
+const pluginBtn = p => `<button type="button" class="link" data-plugin="${esc(p.id)}"><span class="pdot" style="--h:${p.hue}"></span><span class="nm">${esc(p.name)}</span></button>`;
+
+/* ---------- visibility (single source for canvas, lists, counts) ---------- */
+const linkPasses = e => state.etypes.has(e.type) && (!state.settledOnly || e.settled !== false);
+
+function nodePasses(n, skip) {
+  if (skip !== 'market' && !state.markets.has(n.p.marketplace)) return false;
+  if (skip !== 'plugin' && state.plugins.size && !state.plugins.has(n.p.id)) return false;
+  if (skip !== 'kind' && !state.kinds.has(n.kind)) return false;
+  if (state.onlyFindings && !n.findings.some(f => state.sev.has(f.sev))) return false;
+  if (state.neighbours && focus && !focus.has(n)) return false;
+  return true;
+}
+
+const pluginPasses = p => state.markets.has(p.marketplace) && (!state.plugins.size || state.plugins.has(p.id));
+
+function findingVisible(f) {
+  if (!state.sev.has(f.sev)) return false;
+  if (f.node) return f.node.vis;
+  return f.plugin ? pluginPasses(f.plugin) : true;
+}
+
+function selectionCore(sel) {
+  if (!sel) return null;
+  if (sel.type === 'node') return new Set([M.byId.get(sel.id)]);
+  if (sel.type === 'plugin') return new Set(M.plugins.get(sel.id).nodes);
+  const f = M.findings[sel.id];
+  if (f.node) return new Set([f.node, ...f.related]);
+  return f.plugin ? new Set(f.plugin.nodes) : new Set();
+}
+
+function computeFocus() {
+  core = selectionCore(state.sel);
+  if (!core || !core.size) { core = focus = null; return; }
+  focus = new Set(core);
+  for (const n of core) {
+    for (const e of n.outLinks) if (linkPasses(e)) focus.add(e.t);
+    for (const e of n.inLinks) if (linkPasses(e)) focus.add(e.s);
+    for (const e of n.pairLinks) if (linkPasses(e)) focus.add(e.s === n ? e.t : e.s);
+  }
+}
+
+function applyFilters({refit = false} = {}) {
+  computeFocus();
+  for (const n of M.nodes) n.vis = nodePasses(n);
+  for (const e of M.edges) e.vis = linkPasses(e) && e.s.vis && e.t.vis;
+  visibleNodes = M.nodes.filter(n => n.vis);
+  for (const p of M.drawn) p.visCount = 0;
+  for (const n of visibleNodes) {
+    n.p.visCount++;
+    n.worst = SEVERITIES.find(s => state.sev.has(s.id) && n.findings.some(f => f.sev === s.id))?.id;
+  }
+  visibleFindings = M.findings.filter(findingVisible);
+  const shown = core && [...core].some(n => n.vis);
+  hiCore = shown ? core : null;
+  hiFocus = shown ? focus : null;
+  buildGrid();
+  updateCounts();
+  syncControls();
+  renderFindings();
+  renderDetails();
+  if (state.view === 'list') renderList();
+  updateStatus();
+  if (refit) fitVisible();
+  invalidate();
+}
+
+/* ---------- filters panel ---------- */
+const facetEls = {};
+
+function optionHTML(facet, value, label, extra = '', title = '') {
+  return `<label class="opt" data-value="${esc(value)}"${title ? ` title="${esc(title)}"` : ''}><input type="checkbox" data-facet-input="${facet}" value="${esc(value)}">${extra}<span class="lbl">${label}</span><span class="count"></span></label>`;
+}
+
+function renderFacets() {
+  const markets = [...M.markets.values()].filter(m => m.plugins.some(p => p.nodes.length)).sort((a, b) => cmp(a.name, b.name));
+  facet('market', markets.map(m => optionHTML('market', m.id, esc(m.name) + (m.external ? ' <span class="tag">external</span>' : ''))));
+  facet('plugin', [...M.drawn].sort((a, b) => cmp(a.name, b.name) || cmp(a.id, b.id)).map(p =>
+    optionHTML('plugin', p.id, esc(p.name) + (markets.length > 1 ? ` <span class="hint">${esc(p.marketplace)}</span>` : ''), `<span class="pdot" style="--h:${p.hue}"></span>`, p.id)));
+  facet('kind', KINDS.map(k => optionHTML('kind', k.id, k.label, shapeSvg(k.id))));
+  facet('etype', EDGE_TYPES.map(t => optionHTML('etype', t.id, `${t.id} <span class="hint">${t.hint}</span>`, `<span class="swatch" style="--c:var(--e-${t.id})"></span>`)));
+  facet('sev', SEVERITIES.map(s => optionHTML('sev', s.id, sevBadge(s.id))));
+  $('#legend').innerHTML = [
+    ...KINDS.map(k => `<li>${shapeSvg(k.id)}${k.label}${k.id === 'external' ? ' (hollow: not scanned)' : ''}</li>`),
+    '<li><span class="ring" style="--c:var(--err)"></span>Red ring: has an error</li>',
+    '<li><span class="ring" style="--c:var(--warn);border-style:dashed"></span>Amber dashed ring: has a warning</li>',
+    '<li><span class="swatch dashed" style="--c:var(--muted)"></span>Dashed link: guessed from text</li>',
+    '<li>Arrows point from the caller to what it uses. Node size grows with incoming links.</li>',
+  ].join('');
+}
+
+function facet(name, html) {
+  const box = $(`[data-facet="${name}"]`);
+  box.innerHTML = html.join('');
+  facetEls[name] = new Map($$('label.opt', box).map(l => [l.dataset.value, {label: l, input: $('input', l), count: $('.count', l)}]));
+}
+
+function facetSet(name) {
+  return {market: state.markets, plugin: state.plugins, kind: state.kinds, etype: state.etypes, sev: state.sev}[name];
+}
+
+function updateCounts() {
+  const counts = {market: new Map(), plugin: new Map(), kind: new Map()};
+  for (const n of M.nodes) {
+    if (nodePasses(n, 'market')) inc(counts.market, n.p.marketplace);
+    if (nodePasses(n, 'plugin')) inc(counts.plugin, n.p.id);
+    if (nodePasses(n, 'kind')) inc(counts.kind, n.kind);
+  }
+  counts.etype = new Map();
+  for (const e of M.edges) if (e.s.vis && e.t.vis && (!state.settledOnly || e.settled !== false)) inc(counts.etype, e.type);
+  counts.sev = new Map();
+  for (const f of M.findings) if (f.node ? f.node.vis : !f.plugin || pluginPasses(f.plugin)) inc(counts.sev, f.sev);
+  const q = state.pluginQ.toLowerCase();
+  for (const [name, els] of Object.entries(facetEls)) {
+    for (const [value, el] of els) {
+      const c = counts[name].get(value) || 0;
+      el.count.textContent = c.toLocaleString();
+      if (name === 'plugin') el.label.hidden = (!c && !state.plugins.has(value)) || (q && !el.label.textContent.toLowerCase().includes(q));
+    }
+  }
+  $('#plugin-note').innerHTML = state.plugins.size
+    ? `${plural(state.plugins.size, 'plugin')} selected <button type="button" class="btn" data-clear-plugins>Show all</button>`
+    : 'All plugins shown';
+}
+const inc = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+
+function syncControls() {
+  for (const [name, els] of Object.entries(facetEls)) {
+    const set = facetSet(name);
+    for (const [value, el] of els) el.input.checked = set.has(value);
+  }
+  for (const input of $$('[data-toggle]')) input.checked = state[input.dataset.toggle];
+  for (const chip of $$('#sev-chips .chip')) chip.setAttribute('aria-pressed', String(isChipActive(chip.dataset.sev)));
+}
+
+function onFacetChange(ev) {
+  const input = ev.target;
+  if (input.dataset.facetInput) {
+    const set = facetSet(input.dataset.facetInput);
+    input.checked ? set.add(input.value) : set.delete(input.value);
+  } else if (input.dataset.toggle) {
+    state[input.dataset.toggle] = input.checked;
+  } else return;
+  applyFilters({refit: true});
+}
+
+function clearFilters() {
+  state.markets = new Set(M.markets.keys());
+  state.plugins.clear();
+  state.kinds = new Set(KINDS.map(k => k.id));
+  state.etypes = new Set(EDGE_TYPES.map(t => t.id));
+  state.sev = new Set(SEVERITIES.map(s => s.id));
+  state.onlyFindings = state.neighbours = state.settledOnly = false;
+  state.pluginQ = '';
+  $('#plugin-q').value = '';
+  applyFilters({refit: true});
+  announce('All filters cleared');
+}
+
+/* ---------- header ---------- */
+function renderHeader() {
+  const s = {
+    nodes: M.nodes.length, plugins: M.drawn.length, edges: M.edges.length,
+    skills: M.nodes.filter(n => n.kind === 'skill').length,
+    agents: M.nodes.filter(n => n.kind === 'agent').length,
+    commands: M.nodes.filter(n => n.kind === 'command').length,
+  };
+  const sources = DATA.sources || [];
+  const generated = new Date(DATA.generated);
+  const mode = MODES[DATA.mode] ? DATA.mode : null;
+  $('#summary').innerHTML = [
+    sources.length ? `<details class="pop"><summary><b>${sources.length}</b> ${sources.length === 1 ? 'source' : 'sources'} scanned</summary><div class="pop-body"><ul>${sources.map(x => `<li><b>${esc(x.label)}</b> <span class="muted">${esc(x.kind)}</span><br><code>${esc(x.path)}</code></li>`).join('')}</ul></div></details>` : '',
+    mode ? `<details class="pop"><summary>Mode: <b>${esc(mode)}</b> <span aria-hidden="true">&#9432;</span></summary><div class="pop-body">${esc(MODES[mode])}</div></details>` : '',
+    DATA.generated ? `<span>Generated <time datetime="${esc(DATA.generated)}">${esc(isNaN(generated) ? DATA.generated : generated.toLocaleString())}</time></span>` : '',
+    `<span class="totals"><b>${s.skills.toLocaleString()}</b> skills, <b>${s.agents.toLocaleString()}</b> agents, <b>${s.commands.toLocaleString()}</b> commands in <b>${s.plugins.toLocaleString()}</b> plugins, <b>${s.edges.toLocaleString()}</b> links</span>`,
+    DATA.tool && DATA.tool.version ? `<span class="muted ver">${esc(DATA.tool.name || 'skillmap')} ${esc(DATA.tool.version)}</span>` : '',
+  ].filter(Boolean).join('');
+  const bySev = groupBy(M.findings, f => f.sev);
+  $('#sev-chips').innerHTML = SEVERITIES.map(sv => {
+    const n = (bySev.get(sv.id) || []).length;
+    return `<button type="button" class="chip sev-${sv.id}" data-sev="${sv.id}" aria-pressed="false" title="Show only nodes with ${sv.plural}"><span aria-hidden="true">${sv.icon}</span><b>${n.toLocaleString()}</b> ${n === 1 ? sv.label.toLowerCase() : sv.plural}</button>`;
+  }).join('');
+}
+
+const isChipActive = sev => state.onlyFindings && state.sev.size === 1 && state.sev.has(sev);
+
+function onChip(ev) {
+  const chip = ev.target.closest('.chip');
+  if (!chip) return;
+  const sev = chip.dataset.sev;
+  if (isChipActive(sev)) {
+    state.sev = new Set(SEVERITIES.map(s => s.id));
+    state.onlyFindings = false;
+  } else {
+    state.sev = new Set([sev]);
+    state.onlyFindings = true;
+    setTab('findings');
+  }
+  applyFilters({refit: true});
+  announce(isChipActive(sev) ? `Showing only nodes with ${SEV_BY_ID[sev].plural}` : 'Showing all severities');
+}
+
+/* ---------- findings panel ---------- */
+const openRules = new Set();
+
+function renderFindings() {
+  $('#findings-count').textContent = `(${visibleFindings.length.toLocaleString()})`;
+  if (!visibleFindings.length) {
+    $('#panel-findings').innerHTML = `<p class="muted">${M.findings.length ? 'No findings match the current filters.' : 'No findings. Every reference resolves.'}</p>`;
+    return;
+  }
+  const bySev = groupBy(visibleFindings, f => f.sev);
+  const selIdx = state.sel && state.sel.type === 'finding' ? state.sel.id : -1;
+  $('#panel-findings').innerHTML = SEVERITIES.filter(s => bySev.has(s.id)).map(s => {
+    const list = bySev.get(s.id);
+    const byRule = [...groupBy(list, f => f.rule)].sort((a, b) => b[1].length - a[1].length || cmp(a[0], b[0]));
+    return `<section class="sevsec" aria-label="${s.plural}"><h3>${sevBadge(s.id)} <span class="count">${list.length.toLocaleString()}</span></h3>${byRule.map(([rule, fs]) => {
+      const key = s.id + '|' + rule;
+      const open = openRules.has(key) || (s.id !== 'info' && !openRules.has('closed|' + key));
+      return `<details class="rule" data-key="${esc(key)}"${open ? ' open' : ''}><summary><code>${esc(rule)}</code><span class="count">${fs.length.toLocaleString()}</span></summary>${RULES[rule] ? `<p class="explain">${esc(RULES[rule])}</p>` : ''}<ul class="flist">${fs.map(f => findingItem(f, selIdx)).join('')}</ul></details>`;
+    }).join('')}</section>`;
+  }).join('');
+}
+
+function findingItem(f, selIdx) {
+  const subject = f.node ? f.node.name : f.plugin ? f.plugin.name : f.node || f.ref || f.rule;
+  const where = f.node ? f.node.p.name : f.plugin ? 'plugin' : '';
+  return `<li><button type="button" class="fitem" data-finding="${f.i}"${f.i === selIdx ? ' aria-current="true"' : ''}><span class="nm">${esc(subject)}</span> <span class="muted">${esc(where)}</span><span class="msg">${esc(f.message)}</span></button></li>`;
+}
+
+function onRuleToggle(ev) {
+  const d = ev.target;
+  if (!d.matches || !d.matches('details.rule')) return;
+  const key = d.dataset.key;
+  openRules.delete(key); openRules.delete('closed|' + key);
+  openRules.add(d.open ? key : 'closed|' + key);
+}
+
+/* ---------- details panel ---------- */
+function renderDetails() {
+  const box = $('#panel-details');
+  const sel = state.sel;
+  if (!sel) {
+    box.innerHTML = `<div class="det intro"><h2 tabindex="-1">Nothing selected</h2><p>Click a node on the map, a finding, or a search result. Each disc is a plugin; the most connected nodes sit at its centre.</p><p>Arrows point from the caller to what it uses. Dashed links are guesses from text; turn on "Settled links only" to hide them.</p></div>`;
+    return;
+  }
+  if (sel.type === 'node') box.innerHTML = nodeDetails(M.byId.get(sel.id));
+  else if (sel.type === 'plugin') box.innerHTML = pluginDetails(M.plugins.get(sel.id));
+  else box.innerHTML = findingDetails(M.findings[sel.id]);
+  box.scrollTop = 0;
+}
+
+function findingCard(f, withSubject) {
+  return `<div class="card sev-${f.sev}">${sevBadge(f.sev)}<code>${esc(f.rule)}</code>
+    ${withSubject && f.node ? `<div>${nodeBtn(f.node)}</div>` : ''}
+    <p>${esc(f.message)}</p>
+    ${RULES[f.rule] ? `<p class="muted">${esc(RULES[f.rule])}</p>` : ''}
+    ${f.ref || f.path ? `<dl class="kv">${f.ref ? `<dt>Reference</dt><dd><code>${esc(f.ref)}</code></dd>` : ''}${f.path ? `<dt>At</dt><dd>${location_(f)}</dd>` : ''}</dl>` : ''}
+  </div>`;
+}
+
+function findingDetails(f) {
+  const others = f.related.filter(n => n !== f.node);
+  return `<div class="det">
+    <button type="button" class="btn" data-back-findings>&larr; Back to findings</button>
+    <h2 tabindex="-1">Finding: ${esc(f.rule)}</h2>${findingCard(f, false)}
+    ${others.length ? `<h3>Also involved <span class="count">${others.length}</span></h3><ul class="linklist">${others.map(n => `<li>${nodeBtn(n)}</li>`).join('')}</ul>` : ''}
+    ${f.node ? '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">' + nodeDetails(f.node, f) : f.plugin ? pluginDetails(f.plugin, f) : ''}
+  </div>`;
+}
+
+function nodeDetails(n, shownFinding) {
+  const findings = n.findings.filter(f => state.sev.has(f.sev) && f !== shownFinding);
+  const pairs = n.pairLinks.filter(linkPasses).sort((a, b) => (b.score || 0) - (a.score || 0));
+  return `<div class="det">
+    <div class="meta">${shapeSvg(n.kind, 14)}<span>${esc(kindLabel(n.kind))}</span><span>in ${pluginBtn(n.p)}</span>${M.markets.size > 1 ? `<span>${esc(n.p.marketplace)}</span>` : ''}</div>
+    <h2 tabindex="-1">${esc(n.name)}</h2>
+    <div class="copyrow"><code>${esc(typedName(n))}</code><button type="button" class="btn" data-copy="${esc(typedName(n))}" aria-label="Copy ${esc(typedName(n))}">Copy</button></div>
+    ${n.description ? `<p>${esc(n.description)}</p>` : ''}
+    ${n.when_to_use ? `<h3>When to use</h3><p>${esc(n.when_to_use)}</p>` : ''}
+    <dl class="kv">${n.path ? `<dt>Path</dt><dd><code>${esc(n.path)}</code></dd>` : ''}<dt>Links</dt><dd>${n.in.toLocaleString()} in, ${n.out.toLocaleString()} out</dd></dl>
+    ${findings.length ? `<h3>Findings <span class="count">${findings.length}</span></h3>${findings.map(f => `<button type="button" class="fitem" data-finding="${f.i}">${sevBadge(f.sev)} <code>${esc(f.rule)}</code><span class="msg">${esc(f.message)}</span></button>`).join('')}` : ''}
+    ${linkSection('Uses', n.outLinks.filter(linkPasses), e => e.t)}
+    ${linkSection('Used by', n.inLinks.filter(linkPasses), e => e.s)}
+    ${pairs.length ? `<h3>Similar and overlapping <span class="count">${pairs.length}</span></h3><ul class="linklist">${pairs.map(e => {
+      const other = e.s === n ? e.t : e.s;
+      return `<li>${nodeBtn(other)} <span class="tag"><span class="swatch" style="--c:var(--e-${e.type});display:inline-block;width:10px;vertical-align:middle"></span> ${esc(e.type)}${typeof e.score === 'number' ? ' ' + Math.round(e.score * 100) + '%' : ''}</span></li>`;
+    }).join('')}</ul>` : ''}
+  </div>`;
+}
+
+function linkSection(title, edges, other) {
+  if (!edges.length) return '';
+  const groups = groupBy(edges, e => e.type);
+  return `<h3>${title} <span class="count">${edges.length}</span></h3>` + EDGE_TYPES.filter(t => groups.has(t.id)).map(t =>
+    `<h4><span class="swatch" style="--c:var(--e-${t.id})"></span>${t.id} <span class="count">${groups.get(t.id).length}</span></h4><ul class="linklist">${groups.get(t.id).map(e =>
+      `<li>${nodeBtn(other(e))}${e.settled === false ? ' <span class="tag">guessed</span>' : ''}${e.evidence || e.path ? `<div class="evidence">${e.evidence ? `<code>${esc(e.evidence)}</code> ` : ''}${location_(e)}</div>` : ''}</li>`).join('')}</ul>`).join('');
+}
+
+function pluginDetails(p, shownFinding) {
+  const outTo = new Map(), inFrom = new Map();
+  for (const n of p.nodes) {
+    for (const e of n.outLinks) if (e.t.p !== p && linkPasses(e)) inc(outTo, e.t.p);
+    for (const e of n.inLinks) if (e.s.p !== p && linkPasses(e)) inc(inFrom, e.s.p);
+  }
+  const findings = p.nodes.flatMap(n => n.findings).concat(M.findings.filter(f => !f.node && f.plugin === p)).filter(f => state.sev.has(f.sev) && f !== shownFinding);
+  const kinds = groupBy(p.nodes, n => n.kind);
+  const pluginRows = m => [...m].sort((a, b) => b[1] - a[1]).map(([q, c]) => `<li>${q.nodes.length ? pluginBtn(q) : esc(q.name)} <span class="count">${plural(c, 'link')}</span></li>`).join('');
+  return `<div class="det">
+    <div class="meta"><span class="pdot" style="--h:${p.hue}"></span><span>Plugin</span><span>${esc(p.marketplace)}</span>${p.external ? '<span class="tag">external</span>' : ''}</div>
+    <h2 tabindex="-1">${esc(p.name)}</h2>
+    <p class="muted">${KINDS.filter(k => kinds.has(k.id)).map(k => plural(kinds.get(k.id).length, k.label.toLowerCase())).join(', ') || 'No nodes scanned'}</p>
+    ${p.dependencies.length ? `<h3>Declared dependencies</h3><ul class="linklist">${p.dependencies.map(id => { const q = M.plugins.get(id); return `<li>${q && q.nodes.length ? pluginBtn(q) : `<code>${esc(id)}</code>`}</li>`; }).join('')}</ul>` : ''}
+    ${findings.length ? `<h3>Findings <span class="count">${findings.length}</span></h3>${findings.map(f => `<button type="button" class="fitem" data-finding="${f.i}">${sevBadge(f.sev)} <span class="nm">${esc(f.node ? f.node.name : p.name)}</span><span class="msg">${esc(f.message)}</span></button>`).join('')}` : ''}
+    ${outTo.size ? `<h3>Uses plugins <span class="count">${outTo.size}</span></h3><ul class="linklist">${pluginRows(outTo)}</ul>` : ''}
+    ${inFrom.size ? `<h3>Used by plugins <span class="count">${inFrom.size}</span></h3><ul class="linklist">${pluginRows(inFrom)}</ul>` : ''}
+    ${p.nodes.length ? `<h3>Nodes <span class="count">${p.nodes.length}</span></h3><ul class="linklist">${p.nodes.map(n => `<li>${nodeBtn(n)}</li>`).join('')}</ul>` : ''}
+  </div>`;
+}
+
+/* ---------- selection, navigation and deep links ---------- */
+function validSel(sel) {
+  if (!sel) return null;
+  if (sel.type === 'node' && M.byId.has(sel.id)) return sel;
+  if (sel.type === 'plugin' && M.plugins.has(sel.id)) return sel;
+  if (sel.type === 'finding' && Number.isInteger(sel.id) && M.findings[sel.id]) return sel;
+  return null;
+}
+
+const selKey = sel => (sel ? `${sel.type}=${sel.type === 'finding' ? sel.id : encodeURIComponent(sel.id)}` : '');
+
+function parseHash() {
+  const m = /^#(node|plugin|finding)=(.+)$/.exec(location.hash);
+  if (!m) return null;
+  try {
+    return validSel({type: m[1], id: m[1] === 'finding' ? Number(m[2]) : decodeURIComponent(m[2])});
+  } catch { return null; }
+}
+
+function select(sel, {push = true, fly = true} = {}) {
+  sel = validSel(sel);
+  state.sel = sel;
+  if (push && selKey(sel) !== location.hash.slice(1)) {
+    history.pushState(null, '', sel ? '#' + selKey(sel) : location.pathname + location.search);
+  }
+  applyFilters();
+  if (sel) setTab('details');
+  if (sel && narrow()) openDrawer('side');
+  if (state.view === 'list') highlightRow();
+  if (sel && fly) frameSelection();
+  restoreFocus();
+  announce(describe(sel));
+}
+
+// Re-rendering replaces the control that had focus; move it to the new selection instead of <body>.
+function restoreFocus() {
+  if (document.activeElement && document.activeElement !== document.body && document.activeElement.isConnected) return;
+  const row = state.view === 'list' && state.sel && state.sel.type === 'node' && $('#list-body tr.is-sel button');
+  (row || $('#panel-details h2')).focus({preventScroll: !!row});
+}
+
+function describe(sel) {
+  if (!sel) return 'Selection cleared';
+  if (sel.type === 'node') {
+    const n = M.byId.get(sel.id);
+    return `Selected ${kindLabel(n.kind).toLowerCase()} ${n.name} in plugin ${n.p.name}: ${n.in} incoming, ${n.out} outgoing links, ${plural(n.findings.length, 'finding')}`;
+  }
+  if (sel.type === 'plugin') {
+    const p = M.plugins.get(sel.id);
+    return `Selected plugin ${p.name} with ${plural(p.nodes.length, 'node')}`;
+  }
+  const f = M.findings[sel.id];
+  return `Selected ${SEV_BY_ID[f.sev].label.toLowerCase()} ${f.rule}: ${f.message}`;
+}
+
+function frameSelection() {
+  const sel = state.sel;
+  if (!core) return;
+  if (sel.type === 'plugin') {
+    const p = M.plugins.get(sel.id);
+    frameBounds({x0: p.x - p.r, y0: p.y - p.r, x1: p.x + p.r, y1: p.y + p.r});
+    return;
+  }
+  const set = sel.type === 'node' ? [...focus].filter(n => n.vis || core.has(n)) : [...core];
+  if (set.length) frameNodes(set, 120);  // room for the labels drawn right of each node
+}
+
+function onHashChange() {
+  const sel = parseHash();
+  if (selKey(sel) === selKey(state.sel)) return;
+  select(sel, {push: false});
+}
+
+function onPanelClick(ev) {
+  const t = ev.target.closest('[data-node],[data-plugin],[data-finding],[data-copy],[data-back-findings],[data-clear-plugins]');
+  if (!t) return;
+  if (t.dataset.node) select({type: 'node', id: t.dataset.node});
+  else if (t.dataset.plugin) select({type: 'plugin', id: t.dataset.plugin});
+  else if (t.dataset.finding) select({type: 'finding', id: Number(t.dataset.finding)});
+  else if (t.dataset.copy) copyText(t.dataset.copy, t);
+  else if (t.hasAttribute('data-back-findings')) backToFindings();
+  else if (t.hasAttribute('data-clear-plugins')) { state.plugins.clear(); applyFilters({refit: true}); }
+}
+
+function backToFindings() {
+  setTab('findings');
+  const item = $('#panel-findings [aria-current="true"]');
+  (item || $('#tab-findings')).focus();
+}
+
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = 'Copied';
+    announce(`Copied ${text}`);
+  } catch {
+    btn.textContent = 'Press Cmd/Ctrl+C';
+    const code = btn.previousElementSibling;
+    getSelection().selectAllChildren(code);
+  }
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+}
+
+function announce(text) { $('#live').textContent = text; }
+
+/* ---------- tabs and drawers ---------- */
+function setTab(tab) {
+  state.tab = tab;
+  for (const name of ['findings', 'details']) {
+    const on = name === tab;
+    const btn = $('#tab-' + name);
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+    $('#panel-' + name).hidden = !on;
+  }
+  $('#open-side').textContent = tab === 'details' ? 'Details' : 'Findings';
+}
+
+function onTabKey(ev) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key) || ev.target.getAttribute('role') !== 'tab') return;
+  const next = state.tab === 'findings' ? 'details' : 'findings';
+  setTab(ev.key === 'Home' ? 'findings' : ev.key === 'End' ? 'details' : next);
+  $('#tab-' + state.tab).focus();
+  ev.preventDefault();
+}
+
+const narrow = () => matchMedia('(max-width: 900px)').matches;
+
+function openDrawer(id) {
+  for (const other of ['filters', 'side']) if (other !== id) closeDrawer(other);
+  $('#' + id).classList.add('open');
+  $(`[aria-controls="${id}"].narrow-only`).setAttribute('aria-expanded', 'true');
+}
+
+function closeDrawer(id) {
+  $('#' + id).classList.remove('open');
+  $(`[aria-controls="${id}"].narrow-only`).setAttribute('aria-expanded', 'false');
+}
+
+function toggleDrawer(id) {
+  if ($('#' + id).classList.contains('open')) closeDrawer(id);
+  else {
+    openDrawer(id);
+    $('#' + id).querySelector('button,input,[tabindex="0"]').focus();
+  }
+}
+
+const openDrawerEl = () => $$('.drawer.open')[0];
+
+/* ---------- search (combobox) ---------- */
+let results = [], active = -1;
+
+function runSearch() {
+  const q = $('#search').value.trim().toLowerCase();
+  if (!q) { closeSearch(); return; }
+  const score = n => {
+    const name = n.name.toLowerCase();
+    if (name === q) return 0;
+    if (name.startsWith(q)) return 1;
+    if (name.includes(q)) return 2;
+    if (n.p.name.toLowerCase().includes(q)) return 3;
+    return (n.description || '').toLowerCase().includes(q) ? 4 : -1;
+  };
+  const plugins = M.drawn.filter(p => p.visCount && p.name.toLowerCase().includes(q))
+    .sort((a, b) => a.name.length - b.name.length).slice(0, 5).map(p => ({type: 'plugin', p}));
+  const scored = visibleNodes.map(n => [n, score(n)]).filter(x => x[1] >= 0);
+  const hidden = M.nodes.filter(n => !n.vis && score(n) >= 0).length;
+  scored.sort((a, b) => a[1] - b[1] || degree(b[0]) - degree(a[0]) || cmp(a[0].name, b[0].name));
+  results = [...plugins, ...scored.slice(0, 30).map(([n]) => ({type: 'node', n}))];
+  active = results.length ? 0 : -1;
+  const list = $('#search-list');
+  list.innerHTML = results.map((r, i) => r.type === 'plugin'
+    ? `<li role="option" id="opt-${i}" data-i="${i}" aria-selected="false"><span class="pdot" style="--h:${r.p.hue}"></span><span class="nm">${esc(r.p.name)}</span><span class="sub">plugin, ${plural(r.p.nodes.length, 'node')}</span></li>`
+    : `<li role="option" id="opt-${i}" data-i="${i}" aria-selected="false">${shapeSvg(r.n.kind)}<span class="nm">${esc(r.n.name)}</span><span class="sub">${esc(r.n.p.name)}</span></li>`
+  ).join('') + (results.length ? '' : '<li class="note" role="presentation">No match</li>')
+    + (hidden ? `<li class="note" role="presentation">${plural(hidden, 'more match', 'more matches')} hidden by filters</li>` : '');
+  list.hidden = false;
+  $('#search').setAttribute('aria-expanded', 'true');
+  setActive(active);
+}
+
+function setActive(i) {
+  active = i;
+  $$('#search-list [role="option"]').forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
+  const el = $('#opt-' + i);
+  if (el) { el.scrollIntoView({block: 'nearest'}); $('#search').setAttribute('aria-activedescendant', el.id); }
+  else $('#search').removeAttribute('aria-activedescendant');
+}
+
+function closeSearch() {
+  $('#search-list').hidden = true;
+  $('#search').setAttribute('aria-expanded', 'false');
+  $('#search').removeAttribute('aria-activedescendant');
+  results = []; active = -1;
+}
+
+function pickResult(i) {
+  const r = results[i];
+  if (!r) return;
+  closeSearch();
+  $('#search').value = '';
+  select(r.type === 'plugin' ? {type: 'plugin', id: r.p.id} : {type: 'node', id: r.n.id});
+}
+
+function onSearchKey(ev) {
+  const open = !$('#search-list').hidden;
+  if (ev.key === 'ArrowDown') { if (!open) runSearch(); else setActive(Math.min(results.length - 1, active + 1)); ev.preventDefault(); }
+  else if (ev.key === 'ArrowUp') { setActive(Math.max(0, active - 1)); ev.preventDefault(); }
+  else if (ev.key === 'Enter') { pickResult(active); ev.preventDefault(); }
+  else if (ev.key === 'Escape' && (open || ev.target.value)) { closeSearch(); ev.target.value = ''; ev.stopPropagation(); }
+}
+
+/* ---------- list view ---------- */
+const COLUMNS = [
+  {id: 'name', label: 'Name', key: n => n.name.toLowerCase()},
+  {id: 'plugin', label: 'Plugin', key: n => n.p.name.toLowerCase() + '\u0000' + n.name.toLowerCase()},
+  {id: 'kind', label: 'Kind', key: n => n.kind},
+  {id: 'in', label: 'In', key: n => n.in, num: true},
+  {id: 'out', label: 'Out', key: n => n.out, num: true},
+  {id: 'findings', label: 'Findings', key: n => visibleNodeFindings(n).length, num: true},
+];
+const visibleNodeFindings = n => n.findings.filter(f => state.sev.has(f.sev));
+
+function renderListHead() {
+  $('#list-head').innerHTML = COLUMNS.map(c => {
+    const sorted = state.list.sort === c.id;
+    const dir = sorted ? (state.list.dir > 0 ? 'ascending' : 'descending') : 'none';
+    return `<th scope="col" aria-sort="${dir}" class="${c.num ? 'num' : ''}"><button type="button" data-sort="${c.id}">${c.label}<span aria-hidden="true">${sorted ? (state.list.dir > 0 ? '▲' : '▼') : ''}</span></button></th>`;
+  }).join('');
+}
+
+function renderList() {
+  renderListHead();
+  const q = state.list.q.toLowerCase();
+  const col = COLUMNS.find(c => c.id === state.list.sort);
+  const rows = visibleNodes.filter(n => !q || n.name.toLowerCase().includes(q) || n.p.name.toLowerCase().includes(q) || (n.description || '').toLowerCase().includes(q));
+  rows.sort((a, b) => {
+    const ka = col.key(a), kb = col.key(b);
+    return (ka < kb ? -1 : ka > kb ? 1 : cmp(a.id, b.id)) * state.list.dir;
+  });
+  $('#list-count').textContent = `${plural(rows.length, 'node')} of ${M.nodes.length.toLocaleString()}`;
+  $('#list-body').innerHTML = rows.map(n => {
+    const fs = visibleNodeFindings(n);
+    const bySev = groupBy(fs, f => f.sev);
+    const fcell = SEVERITIES.filter(s => bySev.has(s.id)).map(s => `<span class="sev sev-${s.id}"><span class="ic" aria-hidden="true">${s.icon}</span>${bySev.get(s.id).length === 1 ? '1 ' + s.label.toLowerCase() : bySev.get(s.id).length + ' ' + s.plural}</span>`).join(' ');
+    return `<tr data-id="${esc(n.id)}"><th scope="row">${nodeBtn(n)}</th><td>${pluginBtn(n.p)}</td><td><span class="kindcell">${shapeSvg(n.kind)}${esc(kindLabel(n.kind))}</span></td><td class="num">${n.in}</td><td class="num">${n.out}</td><td class="num">${fcell}</td></tr>`;
+  }).join('');
+  highlightRow();
+}
+
+function highlightRow() {
+  for (const tr of $$('#list-body tr.is-sel')) tr.classList.remove('is-sel');
+  if (state.sel && state.sel.type === 'node') {
+    const tr = $$('#list-body tr').find(r => r.dataset.id === state.sel.id);
+    if (tr) tr.classList.add('is-sel');
+  }
+}
+
+function onSort(ev) {
+  const b = ev.target.closest('[data-sort]');
+  if (!b) return;
+  const id = b.dataset.sort;
+  state.list.dir = state.list.sort === id ? -state.list.dir : (COLUMNS.find(c => c.id === id).num ? -1 : 1);
+  state.list.sort = id;
+  renderList();
+  $(`[data-sort="${id}"]`).focus();
+}
+
+function setView(view) {
+  state.view = view;
+  $('#map-view').hidden = view !== 'map';
+  $('#list-view').hidden = view !== 'list';
+  const b = $('#view-toggle');
+  b.setAttribute('aria-pressed', String(view === 'list'));
+  b.textContent = view === 'list' ? 'Map view' : 'List view';
+  if (view === 'list') renderList();
+  else resizeCanvas();
+}
+
+/* ---------- canvas: camera, culling, drawing ---------- */
+const canvas = $('#canvas');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, dpr = 1;
+const cam = {x: 0, y: 0, k: 0.3};
+let anim = null, dirty = false, rafId = 0;
+let autoFit = true;  // until the user pans or zooms, a resize re-frames the view
+
+function invalidate() {
+  dirty = true;
+  if (!rafId) rafId = requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  rafId = 0;
+  if (anim) stepAnim(now);
+  if (dirty) { dirty = false; draw(); }
+  if (anim) invalidate();
+}
+
+const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function stepAnim(now) {
+  const t = Math.min(1, (now - anim.t0) / FLY_MS), e = ease(t), {from, to} = anim;
+  cam.x = from.x + (to.x - from.x) * e;
+  cam.y = from.y + (to.y - from.y) * e;
+  cam.k = Math.exp(Math.log(from.k) + (Math.log(to.k) - Math.log(from.k)) * e);
+  if (t === 1) anim = null;
+}
+
+function flyTo(target) {
+  target.k = clamp(target.k, MIN_K, MAX_K);
+  if (motionQuery.matches || !W) { anim = null; Object.assign(cam, target); }
+  else anim = {from: {...cam}, to: target, t0: performance.now()};
+  invalidate();
+}
+
+function frameBounds(b, labelPad = 0) {
+  if (!W || !H) return;
+  // On narrow screens an open bottom drawer covers part of the map; frame into what stays visible.
+  const drawer = openDrawerEl();
+  const covered = drawer ? Math.min(H - 80, drawer.offsetHeight) : 0;  // offsetHeight ignores the slide-in transform
+  const pad = 40, availH = Math.max(80, H - covered);
+  const bw = Math.max(b.x1 - b.x0, 1), bh = Math.max(b.y1 - b.y0, 1);
+  const k = Math.min(2.2, (W - pad * 2 - labelPad) / bw, (availH - pad * 2) / bh);
+  flyTo({x: (b.x0 + b.x1) / 2 + labelPad / 2 / k, y: (b.y0 + b.y1) / 2 + covered / 2 / k, k});
+}
+
+function frameNodes(nodes, labelPad = 0) {
+  const b = {x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity};
+  for (const n of nodes) {
+    b.x0 = Math.min(b.x0, n.x - n.r - 20); b.x1 = Math.max(b.x1, n.x + n.r + 20);
+    b.y0 = Math.min(b.y0, n.y - n.r - 20); b.y1 = Math.max(b.y1, n.y + n.r + 20);
+  }
+  if (nodes.length === 1) { const n = nodes[0]; b.x0 = n.x - 120; b.x1 = n.x + 120; b.y0 = n.y - 90; b.y1 = n.y + 90; }
+  frameBounds(b, labelPad);
+}
+
+function fitVisible() {
+  if (visibleNodes.length) frameNodes(visibleNodes);
+}
+
+function zoomAt(sx, sy, factor) {
+  anim = null;
+  autoFit = false;
+  const [wx, wy] = toWorld(sx, sy);
+  cam.k = clamp(cam.k * factor, MIN_K, MAX_K);
+  const [nx, ny] = toWorld(sx, sy);
+  cam.x += wx - nx; cam.y += wy - ny;
+  invalidate();
+}
+
+const toWorld = (sx, sy) => [(sx - W / 2) / cam.k + cam.x, (sy - H / 2) / cam.k + cam.y];
+const toScreen = (x, y) => [(x - cam.x) * cam.k + W / 2, (y - cam.y) * cam.k + H / 2];
+
+function resizeCanvas() {
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  dpr = window.devicePixelRatio || 1;
+  W = r.width; H = r.height;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  if (autoFit) {
+    if (state.sel) frameSelection(); else fitVisible();
+    if (anim) { Object.assign(cam, anim.to); anim = null; }
+  }
+  invalidate();
+}
+
+function viewBounds(margin) {
+  const [x0, y0] = toWorld(-margin, -margin), [x1, y1] = toWorld(W + margin, H + margin);
+  return {x0, y0, x1, y1};
+}
+
+function isHot(e) {
+  return hiCore && (hiCore.has(e.s) || hiCore.has(e.t));
+}
+
+function draw() {
+  if (!W) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = T.bg;
+  ctx.fillRect(0, 0, W, H);
+  const vb = viewBounds(40);
+  ctx.setTransform(dpr * cam.k, 0, 0, dpr * cam.k, dpr * (W / 2 - cam.x * cam.k), dpr * (H / 2 - cam.y * cam.k));
+  drawDiscs(vb);
+  drawEdges(vb);
+  drawNodes(vb);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawLabels(vb);
+}
+
+function drawDiscs(vb) {
+  const px = 1 / cam.k;
+  for (const p of M.drawn) {
+    if (!p.visCount || p.x + p.r < vb.x0 || p.x - p.r > vb.x1 || p.y + p.r < vb.y0 || p.y - p.r > vb.y1) continue;
+    const selected = state.sel && state.sel.type === 'plugin' && state.sel.id === p.id;
+    ctx.globalAlpha = hiFocus && !p.nodes.some(n => hiFocus.has(n)) ? 0.4 : 1;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fillStyle = p.tint;
+    ctx.fill();
+    ctx.lineWidth = (selected ? 2.5 : 1) * px;
+    ctx.strokeStyle = selected ? T.accent : T.line;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawEdges(vb) {
+  const px = 1 / cam.k;
+  const batches = new Map();
+  for (const e of M.edges) {
+    if (!e.vis || e.x1 < vb.x0 || e.x0 > vb.x1 || e.y1 < vb.y0 || e.y0 > vb.y1) continue;
+    const hot = isHot(e);
+    const key = `${e.type}|${e.settled !== false}|${hot}`;
+    if (!batches.has(key)) batches.set(key, {type: e.type, settled: e.settled !== false, hot, list: []});
+    batches.get(key).list.push(e);
+  }
+  // Cold batches first so highlighted links sit on top.
+  const ordered = [...batches.values()].sort((a, b) => a.hot - b.hot);
+  const arrows = cam.k > 0.7;
+  for (const b of ordered) {
+    ctx.strokeStyle = ctx.fillStyle = T.edge[b.type];
+    ctx.globalAlpha = b.hot ? 0.95 : hiCore ? 0.07 : b.settled ? 0.42 : 0.26;
+    ctx.lineWidth = (b.hot ? 2 : 1) * px;
+    ctx.setLineDash(b.settled ? [] : [5 * px, 4 * px]);
+    ctx.beginPath();
+    for (const e of b.list) { ctx.moveTo(e.s.x, e.s.y); ctx.quadraticCurveTo(e.cx, e.cy, e.t.x, e.t.y); }
+    ctx.stroke();
+    if (EDGE_BY_ID[b.type].directed && (b.hot || (arrows && !hiCore))) {
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      for (const e of b.list) arrowPath(e, (b.hot ? 8 : 6) * px);
+      ctx.fill();
+    }
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
+function arrowPath(e, size) {
+  const dx = e.t.x - e.cx, dy = e.t.y - e.cy, len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  const tx = e.t.x - ux * (e.t.r + 1.5 / cam.k), ty = e.t.y - uy * (e.t.r + 1.5 / cam.k);
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(tx - ux * size - uy * size * 0.45, ty - uy * size + ux * size * 0.45);
+  ctx.lineTo(tx - ux * size + uy * size * 0.45, ty - uy * size - ux * size * 0.45);
+  ctx.closePath();
+}
+
+function shapePath(n, r) {
+  if (n.kind === 'agent') { const s = r * 0.9; ctx.rect(n.x - s, n.y - s, s * 2, s * 2); }
+  else if (n.kind === 'command') {
+    ctx.moveTo(n.x, n.y - r * 1.15);
+    ctx.lineTo(n.x + r * 1.05, n.y + r * 0.75);
+    ctx.lineTo(n.x - r * 1.05, n.y + r * 0.75);
+    ctx.closePath();
+  } else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+}
+
+function drawNodes(vb) {
+  const px = 1 / cam.k;
+  const minR = 2 * px;
+  const selId = state.sel && state.sel.type === 'node' ? state.sel.id : null;
+  for (const pass of [true, false]) {
+    for (const n of visibleNodes) {
+      const dim = !!hiFocus && !hiFocus.has(n);
+      if (dim !== pass || n.x + 20 < vb.x0 || n.x - 20 > vb.x1 || n.y + 20 < vb.y0 || n.y - 20 > vb.y1) continue;
+      const r = Math.max(n.r, minR);
+      ctx.globalAlpha = dim ? 0.16 : 1;
+      ctx.beginPath();
+      shapePath(n, r);
+      if (n.kind === 'external') {
+        ctx.fillStyle = T.bg; ctx.fill();
+        ctx.lineWidth = 2 * px; ctx.strokeStyle = n.p.color; ctx.stroke();
+      } else { ctx.fillStyle = n.p.color; ctx.fill(); }
+      if (dim) continue;
+      if (n.worst === 'error' || n.worst === 'warning') {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r + 3.5 * px, 0, Math.PI * 2);
+        ctx.lineWidth = 2.5 * px;
+        ctx.strokeStyle = n.worst === 'error' ? T.err : T.warn;
+        ctx.setLineDash(n.worst === 'warning' ? [3 * px, 2 * px] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (n.id === selId || (hiCore && hiCore.has(n) && state.sel.type === 'finding')) {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r + 7.5 * px, 0, Math.PI * 2);
+        ctx.lineWidth = (n.id === selId ? 3 : 2) * px;
+        ctx.strokeStyle = T.accent;
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawLabels(vb) {
+  ctx.lineJoin = 'round';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = T.bg;
+  ctx.lineWidth = 3.5;
+  // plugin names
+  ctx.textAlign = 'center';
+  ctx.font = '600 12px system-ui,-apple-system,sans-serif';
+  ctx.fillStyle = T.muted;
+  for (const p of M.drawn) {
+    if (!p.visCount || p.r * cam.k < 26 || p.x + p.r < vb.x0 || p.x - p.r > vb.x1 || p.y + p.r < vb.y0 || p.y - p.r > vb.y1) continue;
+    if (hiFocus && !p.nodes.some(n => hiFocus.has(n))) continue;
+    const [sx, sy] = toScreen(p.x, p.y - p.r);
+    labelText(p.name, sx, sy - 9);
+  }
+  if (M.markets.size > 1 && cam.k < 0.3) drawMarketLabels();
+  // node names: always for the selection and neighbours, all on-screen nodes once zoomed in
+  ctx.textAlign = 'left';
+  ctx.font = '12px system-ui,-apple-system,sans-serif';
+  ctx.fillStyle = T.ink;
+  let budget = 500;
+  const zoomedIn = cam.k >= 1.1;
+  for (const n of visibleNodes) {
+    if (budget <= 0) break;
+    const show = hiFocus ? hiFocus.has(n) && (zoomedIn || hiFocus.size <= 120) : zoomedIn;
+    if (!show || n.x < vb.x0 || n.x > vb.x1 || n.y < vb.y0 || n.y > vb.y1) continue;
+    const [sx, sy] = toScreen(n.x, n.y);
+    ctx.font = hiCore && hiCore.has(n) ? '700 12px system-ui,-apple-system,sans-serif' : '12px system-ui,-apple-system,sans-serif';
+    labelText(n.name, sx + Math.max(n.r * cam.k, 2) + 5, sy);
+    budget--;
+  }
+}
+
+function drawMarketLabels() {
+  ctx.textAlign = 'center';
+  ctx.font = '700 14px system-ui,-apple-system,sans-serif';
+  ctx.fillStyle = T.ink;
+  for (const [, ps] of groupBy(M.drawn.filter(p => p.visCount), p => p.marketplace)) {
+    const y0 = Math.min(...ps.map(p => p.y - p.r));
+    const cx = ps.reduce((s, p) => s + p.x, 0) / ps.length;
+    const [sx, sy] = toScreen(cx, y0);
+    labelText(ps[0].m.name, sx, sy - 14);
+  }
+}
+
+function labelText(text, x, y) {
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
+}
+
+function updateStatus() {
+  const edges = M.edges.reduce((s, e) => s + (e.vis ? 1 : 0), 0);
+  $('#map-status').textContent = `${visibleNodes.length.toLocaleString()} of ${plural(M.nodes.length, 'node')}, ${plural(edges, 'link')}`;
+}
+
+/* ---------- hit testing on a spatial grid ---------- */
+const CELL = 64;
+let grid = new Map();
+
+function buildGrid() {
+  grid = new Map();
+  for (const n of visibleNodes) {
+    const key = Math.floor(n.x / CELL) + ',' + Math.floor(n.y / CELL);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(n);
+  }
+}
+
+function hitNode(sx, sy) {
+  const [wx, wy] = toWorld(sx, sy);
+  const reach = Math.max(14, 12 / cam.k);  // at least a 24px target on screen
+  const span = Math.ceil(reach / CELL);
+  const gx = Math.floor(wx / CELL), gy = Math.floor(wy / CELL);
+  let best = null, bestD = Infinity;
+  for (let x = gx - span; x <= gx + span; x++) {
+    for (let y = gy - span; y <= gy + span; y++) {
+      for (const n of grid.get(x + ',' + y) || []) {
+        const d = Math.hypot(n.x - wx, n.y - wy);
+        if (d < Math.max(n.r + 3 / cam.k, 12 / cam.k) && d < bestD) { best = n; bestD = d; }
+      }
+    }
+  }
+  return best;
+}
+
+function hitPlugin(sx, sy) {
+  const [wx, wy] = toWorld(sx, sy);
+  return M.drawn.find(p => p.visCount && Math.hypot(p.x - wx, p.y - wy) < p.r) || null;
+}
+
+/* ---------- pointer, wheel and keyboard on the canvas ---------- */
+const pointers = new Map();
+let gesture = null;
+
+function localPoint(ev) {
+  const r = canvas.getBoundingClientRect();
+  return [ev.clientX - r.left, ev.clientY - r.top];
+}
+
+function onPointerDown(ev) {
+  canvas.setPointerCapture(ev.pointerId);
+  pointers.set(ev.pointerId, localPoint(ev));
+  anim = null;
+  hideTooltip();
+  if (pointers.size === 1) {
+    const [x, y] = pointers.get(ev.pointerId);
+    gesture = {type: 'pan', sx: x, sy: y, cx: cam.x, cy: cam.y, moved: false};
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    gesture = {type: 'pinch', dist: Math.hypot(a[0] - b[0], a[1] - b[1]), k: cam.k, moved: true};
+  }
+}
+
+function onPointerMove(ev) {
+  const pt = localPoint(ev);
+  if (!pointers.has(ev.pointerId)) { hover(pt); return; }
+  pointers.set(ev.pointerId, pt);
+  if (gesture.type === 'pan') {
+    const dx = pt[0] - gesture.sx, dy = pt[1] - gesture.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 4) gesture.moved = true;
+    if (!gesture.moved) return;
+    canvas.classList.add('dragging');
+    autoFit = false;
+    cam.x = gesture.cx - dx / cam.k;
+    cam.y = gesture.cy - dy / cam.k;
+    invalidate();
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    zoomAt(mid[0], mid[1], (gesture.k * Math.hypot(a[0] - b[0], a[1] - b[1]) / gesture.dist) / cam.k);
+  }
+}
+
+function onPointerUp(ev) {
+  const g = gesture;
+  pointers.delete(ev.pointerId);
+  canvas.classList.remove('dragging');
+  if (pointers.size) return;
+  gesture = null;
+  if (g && !g.moved) {
+    const [x, y] = localPoint(ev);
+    const n = hitNode(x, y);
+    const p = n ? null : hitPlugin(x, y);
+    select(n ? {type: 'node', id: n.id} : p ? {type: 'plugin', id: p.id} : null, {fly: !!(n || p)});
+  }
+}
+
+function hover([x, y]) {
+  const n = hitNode(x, y);
+  canvas.classList.toggle('over-node', !!n);
+  if (!n) { hideTooltip(); return; }
+  const tip = $('#tooltip');
+  tip.replaceChildren();
+  const name = document.createElement('span');
+  name.className = 'nm';
+  name.textContent = n.name;
+  const sub = document.createElement('span');
+  sub.className = 'sub';
+  const fs = visibleNodeFindings(n).length;
+  sub.textContent = `${kindLabel(n.kind)} in ${n.p.name} · in ${n.in} / out ${n.out}${fs ? ` · ${plural(fs, 'finding')}` : ''}`;
+  tip.append(name, sub);
+  tip.hidden = false;
+  tip.style.left = Math.min(x + 14, W - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(y + 12, H - tip.offsetHeight - 8) + 'px';
+}
+
+function hideTooltip() { $('#tooltip').hidden = true; }
+
+function onWheel(ev) {
+  ev.preventDefault();
+  const [x, y] = localPoint(ev);
+  const unit = ev.deltaMode === 1 ? 16 : 1;
+  // Trackpad pinch arrives as a ctrl+wheel with small deltas.
+  zoomAt(x, y, Math.exp(-ev.deltaY * unit * (ev.ctrlKey ? 0.01 : 0.0015)));
+}
+
+function onCanvasKey(ev) {
+  const step = 80 / cam.k;
+  const moves = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]};
+  if (moves[ev.key]) { anim = null; autoFit = false; cam.x += moves[ev.key][0]; cam.y += moves[ev.key][1]; invalidate(); }
+  else if (ev.key === '+' || ev.key === '=') zoomAt(W / 2, H / 2, 1.3);
+  else if (ev.key === '-' || ev.key === '_') zoomAt(W / 2, H / 2, 1 / 1.3);
+  else if (ev.key === '0') fitVisible();
+  else return;
+  ev.preventDefault();
+}
+
+/* ---------- global keys ---------- */
+function onGlobalKey(ev) {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName);
+  if (ev.key === '/' && !typing && !ev.metaKey && !ev.ctrlKey) {
+    ev.preventDefault();
+    $('#search').focus();
+  } else if (ev.key === 'Escape') {
+    const pop = $('details.pop[open]');
+    if (pop) { pop.open = false; $('summary', pop).focus(); return; }
+    const drawer = openDrawerEl();
+    if (drawer) { closeDrawer(drawer.id); $(`[aria-controls="${drawer.id}"].narrow-only`).focus(); return; }
+    if (state.sel) select(null, {fly: false});
+  }
+}
+
+/* ---------- wiring ---------- */
+function wire() {
+  $('#filters').addEventListener('change', onFacetChange);
+  $('#filters').addEventListener('click', onPanelClick);
+  $('#plugin-q').addEventListener('input', ev => { state.pluginQ = ev.target.value.trim(); updateCounts(); });
+  $('#clear-filters').addEventListener('click', clearFilters);
+  $('#sev-chips').addEventListener('click', onChip);
+  $('#side').addEventListener('click', onPanelClick);
+  $('#panel-findings').addEventListener('toggle', onRuleToggle, true);
+  $('.tabs').addEventListener('click', ev => { const t = ev.target.closest('[role="tab"]'); if (t) setTab(t.id.slice(4)); });
+  $('.tabs').addEventListener('keydown', onTabKey);
+  $('#list-view').addEventListener('click', ev => { onSort(ev); onPanelClick(ev); });
+  $('#list-q').addEventListener('input', ev => { state.list.q = ev.target.value.trim(); renderList(); });
+  $('#view-toggle').addEventListener('click', () => setView(state.view === 'map' ? 'list' : 'map'));
+  $('#theme-toggle').addEventListener('click', toggleTheme);
+  $('#open-filters').addEventListener('click', () => toggleDrawer('filters'));
+  $('#open-side').addEventListener('click', () => toggleDrawer('side'));
+  $('.skip').addEventListener('click', ev => { ev.preventDefault(); (state.view === 'list' ? $('#list-q') : canvas).focus(); });
+  for (const b of $$('[data-close]')) b.addEventListener('click', () => { closeDrawer(b.dataset.close); $(`[aria-controls="${b.dataset.close}"].narrow-only`).focus(); });
+  const search = $('#search');
+  search.addEventListener('input', runSearch);
+  search.addEventListener('keydown', onSearchKey);
+  search.addEventListener('blur', () => setTimeout(closeSearch, 120));
+  $('#search-list').addEventListener('mousedown', ev => ev.preventDefault());
+  $('#search-list').addEventListener('click', ev => { const li = ev.target.closest('[data-i]'); if (li) pickResult(Number(li.dataset.i)); });
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('pointerleave', hideTooltip);
+  canvas.addEventListener('wheel', onWheel, {passive: false});
+  canvas.addEventListener('keydown', onCanvasKey);
+  $('#zoom-in').addEventListener('click', () => zoomAt(W / 2, H / 2, 1.4));
+  $('#zoom-out').addEventListener('click', () => zoomAt(W / 2, H / 2, 1 / 1.4));
+  $('#zoom-fit').addEventListener('click', fitVisible);
+  document.addEventListener('keydown', onGlobalKey);
+  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('popstate', onHashChange);
+  darkQuery.addEventListener('change', readTokens);
+  new ResizeObserver(resizeCanvas).observe($('#map-view'));
+}
+
+renderHeader();
+renderFacets();
+wire();
+readTokens();
+setTab('findings');
+state.sel = parseHash();
+applyFilters();
+if (state.sel) setTab('details');
+})();
+</script>
+</body>
+</html>

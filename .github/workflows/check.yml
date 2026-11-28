@@ -1,0 +1,42 @@
+# Reusable workflow: call it from any repository that holds skills.
+#   jobs:
+#     skillmap:
+#       uses: albertnahas/skillmap/.github/workflows/check.yml@main
+#       secrets: inherit
+name: skillmap check
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        type: string
+        default: "."
+      fail-on:
+        type: string
+        default: error
+      classify:
+        type: boolean
+        default: false
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  skillmap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: albertnahas/skillmap@main
+        with:
+          path: ${{ inputs.path }}
+          fail-on: ${{ inputs.fail-on }}
+          classify: ${{ inputs.classify }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

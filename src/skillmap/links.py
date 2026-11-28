@@ -1,0 +1,265 @@
+"""Find the references between skills, agents and commands, and the references that lead nowhere.
+
+Only plain text rules, no model. A link is "settled" when its form leaves no doubt (a Skill() or
+subagent call, a declared tool, a file the skill reads). Everything else is a "mentions" guess that the
+optional classify step can refine. Broken references are errors only when their form is unambiguous;
+other misses are "possible" warnings that classify can confirm or drop.
+"""
+import hashlib
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class Link:
+    source: str
+    target: str
+    type: str  # invokes | handoff | mentions | reads-file | shared-copy
+    settled: bool
+    evidence: str
+    path: str = ""
+    line: int = 0
+    context: str = ""
+
+
+@dataclass
+class Miss:
+    rule: str  # broken-skill-ref | broken-file-ref | possible-broken-ref | possible-broken-file
+    node: str
+    ref: str
+    path: str
+    line: int
+    context: str = ""
+
+
+@dataclass
+class Result:
+    links: list = field(default_factory=list)
+    misses: list = field(default_factory=list)
+    external: list = field(default_factory=list)  # Link to plugins listed but not scanned
+
+
+_SKILL_CALL = re.compile(r"""Skill\(\s*['"]?([\w:./@-]+?)['"]?\s*[,)]|["']?\bskill["']?\s*[:=]\s*["']([\w:/-]+)["']""")
+_SUBAGENT = re.compile(r"""subagent_type["']?\s*[:=]\s*["']([\w:-]+)["']""")
+_PLUGIN_ROOT = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([\w./-]+)")
+_MD_LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
+_BUNDLED = re.compile(r"`((?:\./|\.\./)*(?:references?|scripts|templates|assets|examples)/[\w./-]+)`")
+_BARE = re.compile(r"(?:`/?|(?<![\w/.-])/)([a-z][a-z0-9-]{3,}[a-z0-9])(?=`|[^\w/.-]|$)")
+_PLACEHOLDER = re.compile(r"[<>{}*$]|XXX|\.\.\.|example|your-|my-|foo|<n>")
+_WRITES = re.compile(r"\b(writes?|create[sd]?|save[sd]?|generate[sd]?|output|produce[sd]?|export(?:s|ed)?)\b", re.I)
+_FILE_EXT = re.compile(r"\.(md|sh|py|json|ya?ml|js|mjs|ts|txt|toml|sql|rb)$")
+
+
+class Resolver:
+    """Turns a written name into a node id, the way a user or the Skill tool would."""
+
+    def __init__(self, inv):
+        self.inv = inv
+        self.by_plugin = defaultdict(dict)  # plugin name -> {name -> [node ids]}
+        self.by_bare = defaultdict(list)  # bare name -> node ids
+        self.scanned = defaultdict(list)  # plugin name -> [Plugin] with files
+        self.listed = set()  # plugin names a marketplace lists but we did not scan
+        for p in inv.plugins.values():
+            (self.listed.add(p.name) if p.external else self.scanned[p.name].append(p))
+        for n in inv.nodes.values():  # Claude Code knows a skill by its declared name, not its folder
+            self.by_plugin[n.plugin.name].setdefault(n.name, []).append(n.id)
+            self.by_bare[n.name].append(n.id)
+        self.listed -= set(self.scanned)
+        names = sorted(set(self.scanned) | self.listed, key=len, reverse=True)
+        alt = "|".join(re.escape(p) for p in names) or r"(?!x)x"
+        self.plugin_token = re.compile(
+            rf"(?<![\w./@-])/?((?:{alt}):[a-z0-9][\w-]*(?::[a-z0-9][\w-]*)?)(?![\w-])")
+        colon = [n for n in self.by_bare if ":" in n]
+        self.colon_token = re.compile(
+            r"(?<![\w-])(" + "|".join(re.escape(n) for n in sorted(colon, key=len, reverse=True)) + r")(?![\w-])"
+        ) if colon else None
+
+    def resolve(self, token, src):
+        """-> (status, node id or plugin name). status: ok | missing | external | unknown"""
+        token = token.strip("`'\"/ ")
+        left, sep, right = token.partition(":")
+        if sep and left in self.scanned:
+            right = right.lstrip("/@")
+            for name in (right, right.split(":")[0], token):
+                ids = self.by_plugin[left].get(name)
+                if ids:
+                    return "ok", self._prefer(ids, src)
+            return "missing", token
+        if token in self.by_bare:
+            return "ok", self._prefer(self.by_bare[token], src)
+        if sep and left in self.listed:
+            return "external", left
+        return "unknown", token
+
+    def _prefer(self, ids, src):
+        """Same plugin, then same marketplace, then the first."""
+        nodes = [self.inv.nodes[i] for i in ids]
+        for test in (lambda n: n.plugin is src.plugin, lambda n: n.plugin.marketplace == src.plugin.marketplace):
+            hit = [n.id for n in nodes if test(n)]
+            if hit:
+                return hit[0]
+        return ids[0]
+
+
+def extract(inv):
+    res, resolver = Result(), Resolver(inv)
+    owners = {n.folder.resolve(): n.id for n in inv.nodes.values() if n.folder}
+    seen = set()
+
+    def link(src, tgt, type_, settled, evidence, path, line, context):
+        key = (src.id, tgt, type_)
+        if tgt == src.id or key in seen:
+            return
+        seen.add(key)
+        res.links.append(Link(src.id, tgt, type_, settled, evidence[:160], path, line, context))
+
+    def miss(rule, src, ref, path, line, context):
+        res.misses.append(Miss(rule, src.id, ref, path, line, context))
+
+    for node in list(inv.nodes.values()):
+        for f, text in _files_of(node):
+            rel = _rel(f, node.base)
+            lines, fenced = text.splitlines(), False
+            for i, line in enumerate(lines):
+                if line.lstrip().startswith(("```", "~~~")):
+                    fenced = not fenced
+                    continue
+                ctx = "\n".join(lines[max(0, i - 1):i + 2])[:600]
+                _scan_line(node, line, i + 1, rel, ctx, f, fenced, resolver, owners, link, miss, res)
+    _shared_copies(inv, link)
+    return res
+
+
+def _scan_line(node, line, lineno, rel, ctx, f, fenced, resolver, owners, link, miss, res):
+    """One line of a skill file. Inside fenced code blocks, misses are only possible: they are often examples."""
+    calls = []
+    for m in _SKILL_CALL.finditer(line):
+        calls.append(m.group(1) or m.group(2))
+    calls += [m.group(1) for m in _SUBAGENT.finditer(line)]
+    in_tools = line.lstrip().startswith("allowed-tools")
+    for tok in calls:
+        if tok in ("name", "skill"):
+            continue
+        status, tgt = resolver.resolve(tok, node)
+        if status == "ok":
+            link(node, tgt, "invokes", True, tok, rel, lineno, ctx)
+        elif status == "missing" or (status == "unknown" and in_tools):
+            miss("possible-broken-ref" if fenced else "broken-skill-ref", node, tok, rel, lineno, ctx)
+        elif status in ("external", "unknown") and ":" in tok:
+            res.external.append(Link(node.id, tok, "invokes", True, tok, rel, lineno, ctx))
+    if "<!--" in line or "mcp__" in line:  # HTML markers and MCP tool ids reuse plugin:name shapes
+        tokens = []
+    else:
+        tokens = [m.group(1) for m in resolver.plugin_token.finditer(line)]
+        if resolver.colon_token:
+            tokens += [m.group(1) for m in resolver.colon_token.finditer(line)]
+    for tok in tokens:
+        if tok in calls or re.search(r"plugin:" + re.escape(tok), line) or len(tok.split(":")[-1]) < 2:
+            continue
+        status, tgt = resolver.resolve(tok, node)
+        if status == "ok":
+            link(node, tgt, "mentions", False, tok, rel, lineno, ctx)
+        elif status == "missing":
+            strong = f"/{tok}" in line or f"`{tok}`" in line
+            miss("broken-skill-ref" if strong and not fenced and not _PLACEHOLDER.search(line) else "possible-broken-ref",
+                 node, tok, rel, lineno, ctx)
+        elif status == "external":
+            res.external.append(Link(node.id, tok, "mentions", False, tok, rel, lineno, ctx))
+    for m in _BARE.finditer(line):
+        tok = m.group(1)
+        if "-" not in tok or tok in calls or tok not in resolver.by_bare:
+            continue
+        status, tgt = resolver.resolve(tok, node)
+        if status == "ok":
+            link(node, tgt, "mentions", False, tok, rel, lineno, ctx)
+    _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss)
+
+
+def _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss):
+    root = node.plugin.root
+    found = []  # (ref, candidate absolute path, strong)
+    for m in _PLUGIN_ROOT.finditer(line):
+        if root:
+            found.append((m.group(0), root / m.group(1), True))
+    for m in _MD_LINK.finditer(line):
+        ref = m.group(1)
+        if not re.match(r"^[a-z]+:", ref) and not ref.startswith(("/", "~")) and _FILE_EXT.search(ref):
+            found.append((ref, f.parent / ref, True))
+    for m in _BUNDLED.finditer(line):
+        ref = m.group(1)
+        found.append((ref, (node.folder or f.parent) / ref, False))
+    for ref, target, strong in found:
+        clean = ref.rstrip(".,:;)")
+        if _PLACEHOLDER.search(clean):
+            continue
+        hit = _locate(Path(str(target).rstrip(".,:;)")), clean, node, f)
+        if hit is None:
+            weak = not strong or fenced or _WRITES.search(line)
+            miss("possible-broken-file" if weak else "broken-file-ref", node, clean, _rel(f, node.base), lineno, ctx)
+            continue
+        owner = _owner(hit, owners)
+        if owner and owner != node.id:
+            link(node, owner, "reads-file", True, clean, _rel(f, node.base), lineno, ctx)
+
+
+def _locate(target, ref, node, f):
+    """The file a reference points to, trying the bases a skill author may have meant."""
+    rel = re.sub(r"^(\.\./|\./)+", "", ref.split("${CLAUDE_PLUGIN_ROOT}/")[-1].split("CLAUDE_PLUGIN_ROOT/")[-1])
+    bases = [node.folder, f.parent, node.plugin.root, node.plugin.root / "skills" if node.plugin.root else None, node.base]
+    for cand in [target] + [b / rel for b in bases if b]:
+        try:
+            if cand.exists():
+                return cand.resolve()
+        except OSError:
+            continue
+    return None
+
+
+def _owner(path, owners):
+    for parent in [path, *path.parents]:
+        if parent in owners:
+            return owners[parent]
+    return None
+
+
+def _files_of(node):
+    """The node's own file plus the markdown files bundled with a skill (they carry links too)."""
+    yield node.file, _read(node.file)
+    if node.folder:
+        for f in sorted(node.folder.rglob("*.md")):
+            if f != node.file and not any(p in f.parts for p in (".git", "node_modules")):
+                yield f, _read(f)
+
+
+def _shared_copies(inv, link):
+    """Identical bundled files in different skills: copies kept in sync, or drifting duplicates."""
+    by_hash = defaultdict(set)
+    for n in inv.nodes.values():
+        if not n.folder:
+            continue
+        for f in n.folder.rglob("*"):
+            if f.is_file() and f.name != "SKILL.md" and _FILE_EXT.search(f.name) and f.stat().st_size > 400:
+                body = "\n".join(l for l in _read(f).splitlines() if not re.search(r"auto-?copied|do not edit", l, re.I))
+                by_hash[hashlib.sha1(body.encode()).hexdigest()].add((n.id, f.name))
+    for group in by_hash.values():
+        ids = sorted({i for i, _ in group})
+        for a in range(len(ids)):
+            for b in range(a + 1, len(ids)):
+                name = next(fn for i, fn in group if i == ids[b])
+                link(inv.nodes[ids[a]], ids[b], "shared-copy", True, name, "", 0, "")
+
+
+def _rel(f, base):
+    try:
+        return str(f.relative_to(base))
+    except ValueError:
+        return str(f)
+
+
+def _read(path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""

@@ -1,0 +1,121 @@
+name: skillmap
+description: Check Claude Code skills, agents and commands for broken links, loops, duplicates and undeclared dependencies
+branding:
+  icon: share-2
+  color: purple
+
+inputs:
+  path:
+    description: Folder to scan (a marketplace, a plugin, or any folder of skills)
+    default: "."
+  base:
+    description: Git ref to compare with. Only findings the change introduces count. Defaults to the pull request base.
+    default: ""
+  fail-on:
+    description: "error, warning or never"
+    default: error
+  classify:
+    description: Ask Claude Haiku to label unclear links (needs anthropic-api-key or claude-code-oauth-token)
+    default: "false"
+  anthropic-api-key:
+    description: Anthropic API key, for classify
+    default: ""
+  claude-code-oauth-token:
+    description: Claude Code OAuth token, for classify through the claude command line
+    default: ""
+  comment:
+    description: Post or update one summary comment on the pull request
+    default: "true"
+  github-token:
+    description: Token for the pull request comment
+    default: ${{ github.token }}
+
+outputs:
+  errors:
+    description: Error count in the scanned tree
+    value: ${{ steps.check.outputs.errors }}
+  warnings:
+    description: Warning count in the scanned tree
+    value: ${{ steps.check.outputs.warnings }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install skillmap
+      shell: bash
+      run: python -m pip install --quiet "${{ github.action_path }}"
+
+    - name: Install Claude Code
+      if: inputs.classify == 'true' && inputs.claude-code-oauth-token != ''
+      shell: bash
+      run: npm install --global --silent @anthropic-ai/claude-code
+
+    - name: Restore classification cache
+      if: inputs.classify == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/skillmap/labels.json
+        key: skillmap-labels-${{ github.run_id }}
+        restore-keys: skillmap-labels-
+
+    - name: Check
+      id: check
+      shell: bash
+      env:
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
+        SCAN_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        CLASSIFY: ${{ inputs.classify }}
+      run: |
+        args=(check "$SCAN_PATH" --fail-on "$FAIL_ON" --format github
+              --html "$RUNNER_TEMP/skillmap.html" --markdown "$RUNNER_TEMP/skillmap.md" --json "$RUNNER_TEMP/skillmap.json")
+        if [ -n "$BASE" ]; then
+          git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
+          args+=(--base "$BASE")
+        fi
+        [ "$CLASSIFY" = "true" ] && args+=(--classify)
+        set +e
+        skillmap "${args[@]}"
+        code=$?
+        set -e
+        python -c "import json,sys; s=json.load(open(sys.argv[1]))['stats']; print(f\"errors={s['errors']}\"); print(f\"warnings={s['warnings']}\")" \
+          "$RUNNER_TEMP/skillmap.json" >> "$GITHUB_OUTPUT"
+        cat "$RUNNER_TEMP/skillmap.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Upload map
+      if: always() && steps.check.outputs.code != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: skillmap-report
+        path: |
+          ${{ runner.temp }}/skillmap.html
+          ${{ runner.temp }}/skillmap.json
+
+    - name: Comment on the pull request
+      if: always() && inputs.comment == 'true' && github.event.pull_request.number && steps.check.outputs.code != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        body="$RUNNER_TEMP/comment.md"
+        { echo "<!-- skillmap -->"; cat "$RUNNER_TEMP/skillmap.md"; echo; echo "Map: \`skillmap-report\` artifact of [this run]($RUN_URL)."; } > "$body"
+        id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+             --jq '.[] | select(.body | startswith("<!-- skillmap -->")) | .id' | head -n 1)
+        if [ -n "$id" ]; then
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+        else
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
+        fi
+
+    - name: Gate
+      shell: bash
+      run: exit ${{ steps.check.outputs.code }}
