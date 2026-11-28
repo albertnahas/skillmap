@@ -16,9 +16,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 MODEL = "claude-haiku-5-5"
-PRICE = {"in": 0.10, "out": 0.50}  # USD per million tokens, prompts under 100K tokens
-BATCH_CHARS = 120_000  # about 35K tokens: well under the 100K long-prompt price tier
-WORKERS = 4
+PRICE = {"in": 0.10, "out": 0.50}  # USD per million tokens, prompts under 100K tokens (5x above)
+# Keep every request under the 100K-token long-prompt tier. Through the API a batch is all payload; through
+# the `claude` command line each call also carries Claude Code's own system prompt (about 80K tokens).
+BATCH_CHARS = {"api": 250_000, "cli": 45_000}
+WORKERS = 6
 
 LINK_LABELS = {"invokes", "handoff", "mentions", "false"}
 MISS_LABELS = {"broken", "not-broken", "unsure"}
@@ -56,10 +58,11 @@ def refine(inv, res, cache_path):
             "miss", i, {"t": "miss", "src": miss.node, "file": miss.path, "ref": miss.ref, "ctx": miss.context})
     todo = {k: v for k, v in items.items() if _verdict(cache.get(k))[0] is None}
     if todo:
-        cost = _ask(todo, cache)
+        cost, usage, calls = _ask(todo, cache)
         _save(cache_path, cache)
-        print(f"skillmap: classified {len(todo)} new items with {MODEL} (~${cost:.3f}); "
-              f"{len(items) - len(todo)} from cache", file=sys.stderr)
+        print(f"skillmap: classified {len(todo)} new items with {MODEL} in {calls} calls (~${cost:.3f}; "
+              f"tokens in {usage['input']:,}, cache write {usage['cache_write']:,}, cache read {usage['cache_read']:,}, "
+              f"out {usage['output']:,}); {len(items) - len(todo)} from cache", file=sys.stderr)
     links, misses, dismissed = list(res.links), [], []
     for key, (kind, i, _) in items.items():
         label, reason = _verdict(cache.get(key))
@@ -85,10 +88,11 @@ def _verdict(entry):
 
 
 def _ask(todo, cache):
+    limit = BATCH_CHARS["api" if os.environ.get("ANTHROPIC_API_KEY") else "cli"]
     batches, batch, size = [], [], 0
     for k, (_, _, payload) in todo.items():
         line = json.dumps(dict(payload, k=k[:12]), ensure_ascii=False)
-        if batch and size + len(line) > BATCH_CHARS:
+        if batch and size + len(line) > limit:
             batches.append(batch)
             batch, size = [], 0
         batch.append((k, line))
@@ -97,15 +101,17 @@ def _ask(todo, cache):
         batches.append(batch)
     with ThreadPoolExecutor(WORKERS) as pool:
         answers = list(pool.map(lambda b: _call("\n".join(line for _, line in b)), batches))
-    cost = 0.0
-    for batch, (text, spent) in zip(batches, answers):
+    cost, usage = 0.0, dict.fromkeys(("input", "cache_write", "cache_read", "output"), 0)
+    for batch, (text, spent, used) in zip(batches, answers):
         cost += spent
+        for k in usage:
+            usage[k] += used.get(k, 0)
         short = {k[:12]: k for k, _ in batch}
         for item in _parse(text):
             full = short.get(str(item.get("k")))
             if full and item.get("l") in (LINK_LABELS | MISS_LABELS):
                 cache[full] = {"l": item["l"], "r": str(item.get("r", ""))[:160]}
-    return cost
+    return cost, usage, len(batches)
 
 
 def _call(prompt):
@@ -117,9 +123,9 @@ def _call(prompt):
             "content-type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r:
             data = json.load(r)
-        usage = data.get("usage", {})
-        spent = (usage.get("input_tokens", 0) * PRICE["in"] + usage.get("output_tokens", 0) * PRICE["out"]) / 1e6
-        return "".join(b.get("text", "") for b in data.get("content", [])), spent
+        used = _usage(data.get("usage", {}))
+        spent = (used["input"] * PRICE["in"] + used["output"] * PRICE["out"]) / 1e6
+        return "".join(b.get("text", "") for b in data.get("content", [])), spent, used
     if shutil.which("claude"):
         out = subprocess.run(["claude", "-p", "--model", "haiku", "--output-format", "json",
                               "--append-system-prompt", SYSTEM, "--max-turns", "1"],
@@ -127,8 +133,13 @@ def _call(prompt):
         if out.returncode:
             raise SystemExit(f"skillmap: claude -p failed: {out.stderr.strip()[:300]}")
         data = json.loads(out.stdout)
-        return data.get("result", ""), float(data.get("total_cost_usd") or 0)
+        return data.get("result", ""), float(data.get("total_cost_usd") or 0), _usage(data.get("usage", {}))
     raise SystemExit("skillmap: --classify needs ANTHROPIC_API_KEY or the `claude` command line")
+
+
+def _usage(u):
+    return {"input": u.get("input_tokens", 0), "cache_write": u.get("cache_creation_input_tokens", 0),
+            "cache_read": u.get("cache_read_input_tokens", 0), "output": u.get("output_tokens", 0)}
 
 
 def _parse(text):

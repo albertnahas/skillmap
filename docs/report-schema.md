@@ -50,7 +50,7 @@
     "related": ["…"]                 // other nodes involved (cycle members, duplicates)
   }],
 
-  "cycles": [{"nodes": ["…"], "kind": "invocation-loop"}],   // invocation-loop | handoff-loop | mixed
+  "cycles": [{"nodes": ["…"], "kind": "skill-cycle"}],   // skill-cycle | handoff-loop | mixed
   "stats": {"nodes": 0, "skills": 0, "agents": 0, "commands": 0, "plugins": 0, "edges": 0,
             "errors": 0, "warnings": 0, "infos": 0}
 }
@@ -63,10 +63,10 @@
 | `broken-skill-ref` | error | A skill, agent or command is called by a name that exists nowhere in the scanned sources |
 | `broken-file-ref` | error | A skill tells the agent to read or run a bundled file that is missing |
 | `broken-dependency` | error | `plugin.json` declares a dependency on a plugin no marketplace lists |
-| `invocation-loop` | warning | Skills call each other in a loop, so a run may never stop |
+| `skill-cycle` | warning | Skills call each other in a loop, so a run may never stop |
 | `near-duplicate` | warning | Two skills have very similar text |
 | `trigger-overlap` | warning | Two skills have very similar `description` + `when_to_use`, so they compete for the same request |
-| `undeclared-dependency` | warning | A plugin calls another plugin without declaring it in `plugin.json` |
+| `undeclared-plugin-dep` | warning | A plugin calls another plugin without declaring it in `plugin.json` |
 | `external-ref` | info | A call to a plugin that a marketplace lists but hosts elsewhere (not scanned) |
 | `isolated` | info | Nothing links to the skill and it links to nothing |
 | `hub` | info | Many skills depend on this one; renaming it breaks them |

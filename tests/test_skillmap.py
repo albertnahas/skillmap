@@ -3,6 +3,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -64,9 +65,9 @@ class MarketplaceTest(unittest.TestCase):
 
     def test_warnings_and_info(self):
         found = rules(self.rep)
-        self.assertIn(("undeclared-dependency", "warning", "core"), found)
+        self.assertIn(("undeclared-plugin-dep", "warning", "core"), found)
         self.assertIn(("external-ref", "info", "crm:lookup"), found)
-        self.assertIn("invocation-loop", {r for r, _, _ in found})
+        self.assertIn("skill-cycle", {r for r, _, _ in found})
         self.assertIn("near-duplicate", {r for r, _, _ in found})
 
     def test_examples_in_code_blocks_are_not_errors(self):
@@ -260,7 +261,7 @@ class ClassifyTest(unittest.TestCase):
             items = [json.loads(line) for line in prompt.splitlines()]
             out = [{"k": i["k"], "l": verdicts.get(i.get("ref"), ("mentions", ""))[0],
                     "r": verdicts.get(i.get("ref"), ("", ""))[1]} for i in items]
-            return json.dumps(out), 0.0
+            return json.dumps(out), 0.0, {}
 
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(classify, "_call", fake_call):
             refined = classify.refine(inv, res, Path(tmp) / "labels.json")
@@ -272,6 +273,128 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(rep["dismissed"][0]["reason"], "Example command name")
         self.assertEqual(rep["stats"]["dismissed"], 1)
         self.assertTrue(all(isinstance(v, dict) and "l" in v for v in cached.values()))
+
+
+
+class LintTest(unittest.TestCase):
+    def test_config_file_changes_severity_and_turns_rules_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "m"
+            shutil.copytree(ACME, repo)
+            (repo / ".skillmap.yml").write_text("rules:\n  broken-file-ref: warning  # docs are generated\n"
+                                                "  isolated: off\nignore:\n  - core:archive-old\n")
+            code, out = run("check", str(repo), "--format", "json")
+            rep = json.loads(out)
+            sev = {f["rule"]: f["severity"] for f in rep["findings"]}
+            self.assertEqual(sev["broken-file-ref"], "warning")
+            self.assertNotIn("isolated", sev)
+            self.assertNotIn("core:archive-old", {f.get("ref") for f in rep["findings"]})
+
+    def test_bad_config_is_a_usage_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "m"
+            shutil.copytree(ACME, repo)
+            (repo / ".skillmap.yml").write_text("rules:\n  no-such-rule: error\n")
+            code, _ = run("check", str(repo))
+            self.assertEqual(code, 2)
+
+    def test_inline_disable_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "m"
+            shutil.copytree(ACME, repo)
+            skill = repo / "plugins" / "billing" / "skills" / "invoice-writer" / "SKILL.md"
+            skill.write_text(skill.read_text().replace(
+                "4. Archive with", "<!-- skillmap-disable-next-line broken-skill-ref -->\n4. Archive with"))
+            rep = scan(repo)
+            self.assertNotIn("core:archive-old", {f.get("ref") for f in rep["findings"]})
+            self.assertIn("references/terms.md", {f.get("ref") for f in rep["findings"]})
+
+    def test_baseline_accepts_known_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, baseline = renamed_repo(tmp), Path(tmp) / "baseline.json"
+            subprocess.run(["git", "-C", str(repo), "stash", "-q"], check=True)  # back to the clean base
+            self.assertEqual(run("check", str(repo), "--baseline", str(baseline), "--update-baseline")[0], 0)
+            self.assertEqual(run("check", str(repo), "--baseline", str(baseline))[0], 0)
+            subprocess.run(["git", "-C", str(repo), "stash", "pop", "-q"], check=True)  # the rename again
+            code, out = run("check", str(repo), "--baseline", str(baseline))
+            self.assertEqual(code, 1)
+            self.assertIn("core:formatter", out)
+            self.assertNotIn("ledger", out)
+
+    def test_changed_reports_what_uncommitted_edits_break_anywhere(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = renamed_repo(tmp)
+            code, out = run("check", str(repo), "--changed")
+            self.assertEqual(code, 1)
+            self.assertIn("invoice-writer/SKILL.md:7", out)  # the caller, a file nobody edited
+            self.assertNotIn("ledger", out)
+
+    def test_sarif(self):
+        code, out = run("check", str(ACME), "--format", "sarif")
+        sarif = json.loads(out)
+        self.assertEqual(sarif["version"], "2.1.0")
+        results = sarif["runs"][0]["results"]
+        broken = next(r for r in results if "archive-old" in r["message"]["text"])
+        self.assertEqual(broken["ruleId"], "broken-skill-ref")
+        self.assertEqual(broken["level"], "error")
+        self.assertEqual(broken["locations"][0]["physicalLocation"]["region"]["startLine"], 15)
+        self.assertIn("skill-cycle", {r["id"] for r in sarif["runs"][0]["tool"]["driver"]["rules"]})
+
+    def test_exit_codes(self):
+        self.assertEqual(run("check", "/no/such/folder")[0], 2)
+        self.assertEqual(run("check", str(ACME))[0], 1)
+        self.assertEqual(run("check", str(ACME), "--fail-on", "never")[0], 0)
+
+    def test_ambiguous_bare_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "m"
+            shutil.copytree(ACME, repo)
+            for plugin in ("billing", "core"):
+                d = repo / "plugins" / plugin / "skills" / "pdf-export"
+                d.mkdir(parents=True)
+                (d / "SKILL.md").write_text(f"---\nname: pdf-export\ndescription: Exports {plugin} PDFs.\n---\n")
+            crm = repo / "plugins" / "crm" / "skills" / "notes"
+            crm.mkdir(parents=True)
+            (crm / "SKILL.md").write_text("---\nname: notes\ndescription: Notes.\n---\nThen run `pdf-export`.\n")
+            mk = json.loads((repo / ".claude-plugin" / "marketplace.json").read_text())
+            mk["plugins"][2] = {"name": "crm", "source": "./plugins/crm"}
+            (repo / ".claude-plugin" / "marketplace.json").write_text(json.dumps(mk))
+            found = next(f for f in scan(repo)["findings"] if f["rule"] == "ambiguous-bare-ref")
+            self.assertEqual(found["fix"]["candidates"], ["billing:pdf-export", "core:pdf-export"])
+
+
+class HookTest(unittest.TestCase):
+    HOOK = Path(__file__).parent.parent / "plugin" / "hooks" / "check-skill-edit.sh"
+
+    def hook(self, payload, *args):
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
+        return subprocess.run([str(self.HOOK), *args], input=json.dumps(payload), capture_output=True, text=True,
+                              env=env)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bin = Path(self.tmp.name) / "bin"
+        self.bin.mkdir()
+        shim = self.bin / "skillmap"
+        src = Path(__file__).parent.parent / "src"
+        shim.write_text(f"#!/bin/sh\nPYTHONPATH={src} exec {sys.executable} -m skillmap \"$@\"\n")
+        shim.chmod(0o755)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_post_tool_use_hands_breakage_back_to_claude(self):
+        repo = renamed_repo(self.tmp.name)
+        edited = str(repo / "plugins" / "core" / "skills" / "formatter" / "SKILL.md")
+        out = self.hook({"tool_input": {"file_path": edited}})
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("core:formatter", out.stderr)
+        self.assertEqual(self.hook({"tool_input": {"file_path": str(repo / "README.md")}}).returncode, 0)
+
+    def test_stop_hook_blocks_once(self):
+        repo = renamed_repo(self.tmp.name)
+        self.assertEqual(self.hook({"cwd": str(repo), "stop_hook_active": False}, "--stop").returncode, 2)
+        self.assertEqual(self.hook({"cwd": str(repo), "stop_hook_active": True}, "--stop").returncode, 0)
 
 
 if __name__ == "__main__":

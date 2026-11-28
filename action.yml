@@ -14,6 +14,12 @@ inputs:
   fail-on:
     description: "error, warning or never"
     default: error
+  baseline:
+    description: "Baseline file of accepted findings (create it with: skillmap check . --baseline FILE --update-baseline)"
+    default: ""
+  sarif:
+    description: "Upload findings to GitHub code scanning (needs the security-events: write permission)"
+    default: "false"
   classify:
     description: Ask Claude Haiku to label unclear links (needs anthropic-api-key or claude-code-oauth-token)
     default: "false"
@@ -75,10 +81,12 @@ runs:
         SCAN_PATH: ${{ inputs.path }}
         FAIL_ON: ${{ inputs.fail-on }}
         CLASSIFY: ${{ inputs.classify }}
+        BASELINE: ${{ inputs.baseline }}
       run: |
         args=(check "$SCAN_PATH" --fail-on "$FAIL_ON" --format github
               --html "$RUNNER_TEMP/skillmap.html" --markdown "$RUNNER_TEMP/skillmap.md" --json "$RUNNER_TEMP/skillmap.json"
-              --suggestions "$RUNNER_TEMP/skillmap-suggestions.json")
+              --suggestions "$RUNNER_TEMP/skillmap-suggestions.json" --sarif "$RUNNER_TEMP/skillmap.sarif")
+        [ -n "$BASELINE" ] && args+=(--baseline "$BASELINE")
         if [ -n "$BASE" ]; then
           git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
           args+=(--base "$BASE")
@@ -101,6 +109,13 @@ runs:
         path: |
           ${{ runner.temp }}/skillmap.html
           ${{ runner.temp }}/skillmap.json
+
+    - name: Upload to code scanning
+      if: always() && inputs.sarif == 'true' && steps.check.outputs.code != ''
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ runner.temp }}/skillmap.sarif
+        category: skillmap
 
     - name: Comment on the pull request
       if: always() && inputs.comment == 'true' && github.event.pull_request.number && steps.check.outputs.code != ''

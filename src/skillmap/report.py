@@ -81,6 +81,32 @@ def to_markdown(report, new=None, fixed=0, limit=50):
     return "\n".join(lines)
 
 
+def to_sarif(report, findings, prefix=""):
+    """SARIF 2.1.0, for GitHub code scanning. Findings without a file location are attached to the plugin root."""
+    level = {"error": "error", "warning": "warning", "info": "note"}
+    rules = report.get("rules", {})
+    results = []
+    for f in findings:
+        loc = {"artifactLocation": {"uri": f"{prefix}{f.get('path') or ''}" or "."}}
+        if f.get("line"):
+            loc["region"] = {"startLine": f["line"]}
+        results.append({
+            "ruleId": f["rule"], "level": level[f["severity"]],
+            "message": {"text": f"{node_label(report, f['node'])}: {f['message']}"},
+            "locations": [{"physicalLocation": loc}],
+            "partialFingerprints": {"skillmap/v1": "|".join((f["rule"], f["node"], f.get("ref", "")))},
+        })
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
+        "runs": [{"tool": {"driver": {
+            "name": "skillmap", "version": report["tool"]["version"],
+            "informationUri": "https://github.com/albertnahas/skillmap",
+            "rules": [{"id": rid, "shortDescription": {"text": r["summary"]},
+                       "defaultConfiguration": {"level": level[r["severity"]]}} for rid, r in sorted(rules.items())],
+        }}, "results": results}],
+    }
+
+
 def suggestions(findings, prefix=""):
     """GitHub review comments with a one-click suggested change, for errors that have a single clear fix."""
     out = []

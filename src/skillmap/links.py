@@ -34,6 +34,7 @@ class Miss:
     line: int
     context: str = ""
     reason: str = ""  # from classify: why it was confirmed, dismissed or left unsure
+    candidates: tuple = ()  # ambiguous-bare-ref: the full names it could mean
 
 
 @dataclass
@@ -45,6 +46,10 @@ class Result:
 
 
 _SKILL_CALL = re.compile(r"""Skill\(\s*['"]?([\w:./@-]+?)['"]?\s*[,)]|["']?\bskill["']?\s*[:=]\s*["']([\w:/-]+)["']""")
+_LABELLED_CALL = re.compile(r"\b(?:Skill|Agent|Subagent)(?: tool)?:\s*`?/?([\w:-]+?)`?(?=[\s.,;)]|$)")
+_WIKI = re.compile(r"\[\[([a-z][\w:-]*)\]\]")
+_NAMED = re.compile(r"`/?([a-z][a-z0-9-]{2,})`\s+(?:skill|agent|subagent|command)s?\b"
+                    r"|\b(?:skill|agent|subagent|command)s?\s+`/?([a-z][a-z0-9-]{2,})`")
 _SUBAGENT = re.compile(r"""subagent_type["']?\s*[:=]\s*["']([\w:-]+)["']""")
 _PLUGIN_ROOT = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([\w./-]+)")
 _MD_LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
@@ -80,7 +85,8 @@ class Resolver:
         ) if colon else None
 
     def resolve(self, token, src):
-        """-> (status, node id or plugin name). status: ok | missing | external | workflow | unknown"""
+        """-> (status, node id or plugin name). status: ok | ambiguous | missing | external | workflow | unknown.
+        "ambiguous": a bare name that several other plugins have; the id is the likeliest one."""
         token = token.strip("`'\"/ ")
         left, sep, right = token.partition(":")
         if sep and left in self.scanned:
@@ -93,7 +99,10 @@ class Resolver:
                 return "workflow", token
             return "missing", token
         if token in self.by_bare:
-            return "ok", self._prefer(self.by_bare[token], src)
+            ids = self.by_bare[token]
+            plugins = {self.inv.nodes[i].plugin.id for i in ids}
+            mine = src.plugin.id in plugins
+            return ("ok" if mine or len(plugins) == 1 else "ambiguous"), self._prefer(ids, src)
         if sep and left in self.listed:
             return "external", left
         return "unknown", token
@@ -143,11 +152,16 @@ def _scan_line(node, line, lineno, rel, ctx, f, fenced, resolver, owners, link, 
     for m in _SKILL_CALL.finditer(line):
         calls.append(m.group(1) or m.group(2))
     calls += [m.group(1) for m in _SUBAGENT.finditer(line)]
+    calls += [m.group(1) for m in _LABELLED_CALL.finditer(line)]  # "invoke `Skill: x`", "Agent: x"
     in_tools = line.lstrip().startswith("allowed-tools")
     for tok in calls:
         if tok in ("name", "skill"):
             continue
         status, tgt = resolver.resolve(tok, node)
+        if status == "ambiguous":
+            options = tuple(sorted({f"{resolver.inv.nodes[i].plugin.name}:{tok}" for i in resolver.by_bare[tok]}))
+            res.misses.append(Miss("ambiguous-bare-ref", node.id, tok, rel, lineno, ctx, candidates=options))
+            status = "ok"
         if status == "ok":
             link(node, tgt, "invokes", True, tok, rel, lineno, ctx)
         elif status == "missing" or (status == "unknown" and in_tools):
@@ -172,13 +186,18 @@ def _scan_line(node, line, lineno, rel, ctx, f, fenced, resolver, owners, link, 
                  node, tok, rel, lineno, ctx)
         elif status == "external":
             res.external.append(Link(node.id, tok, "mentions", False, tok, rel, lineno, ctx))
-    for m in _BARE.finditer(line):
-        tok = m.group(1)
-        if "-" not in tok or tok in calls or tok not in resolver.by_bare:
+    named = {m.group(1) or m.group(2) for m in _NAMED.finditer(line)}  # "the `commit` skill"
+    bare = [m.group(1) for m in _BARE.finditer(line)] + [m.group(1) for m in _WIKI.finditer(line)] + sorted(named)
+    for tok in dict.fromkeys(bare):
+        if ("-" not in tok and tok not in named) or tok in calls or tok not in resolver.by_bare:
             continue
         status, tgt = resolver.resolve(tok, node)
         if status == "ok":
             link(node, tgt, "mentions", False, tok, rel, lineno, ctx)
+        elif status == "ambiguous" and not fenced:
+            options = tuple(sorted({f"{resolver.inv.nodes[i].plugin.name}:{tok}" for i in resolver.by_bare[tok]}))
+            if len(options) > 1:
+                res.misses.append(Miss("ambiguous-bare-ref", node.id, tok, rel, lineno, ctx, candidates=options))
     _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss)
 
 

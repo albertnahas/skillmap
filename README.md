@@ -9,28 +9,20 @@
 
 <p><a href="https://skillmap-site.vercel.app">Website</a></p>
 
-See how your Claude Code skills, agents and commands depend on each other, and catch what breaks before it ships.
+A linter and a map for the references between Claude Code skills, agents, commands and plugins.
 
-Skills call other skills (`Skill(core:formatter)`), send users elsewhere ("for quotes, use `billing:quote-writer`"),
-read bundled files (`references/rates.md`), and quietly overlap. Nothing checks those links today: rename a skill and
-every caller breaks silently. `skillmap` reads every `SKILL.md`, agent and command, builds the dependency graph, and
-reports:
+Skills call other skills (`Skill(core:formatter)`, `/billing:quote`), hand users to each other ("for quotes, use
+`billing:quote-writer`"), read files bundled in other skills, and depend on other plugins. Rename one skill and every
+caller breaks without a sound. `skillmap` resolves those references across every plugin you point it at, the way
+Claude Code does, and reports what is broken, ambiguous, looping or undeclared.
 
-| Severity | Rule | What it means |
-|---|---|---|
-| error | `broken-skill-ref` | Calls a skill, agent or command that does not exist |
-| error | `broken-file-ref` | Points to a bundled file that is missing |
-| error | `broken-dependency` | `plugin.json` depends on a plugin no marketplace lists |
-| warning | `invocation-loop` | Skills call each other in a loop |
-| warning | `near-duplicate` | Very similar text to other skills |
-| warning | `trigger-overlap` | Similar `description` + `when_to_use`: the skills compete for the same requests |
-| warning | `undeclared-dependency` | Calls another plugin without declaring it in `plugin.json` |
-| warning | `possible-broken-ref` / `possible-broken-file` | A miss the text rules cannot confirm (examples, outputs); `--classify` settles them |
-| info | `external-ref` | Refers to a plugin that was not scanned |
-| info | `isolated` | Nothing links to it and it links to nothing |
-| info | `hub` | Many plugins depend on it, so renaming it breaks them |
-
-It also writes an interactive map: one HTML file, no server, works offline.
+- **Lint (deterministic, free, seconds).** No AI. Stable rule IDs, a config file, inline disables, a baseline, and
+  text, JSON, SARIF and GitHub outputs with exit codes. Runs in pre-commit, CI and Claude Code hooks.
+- **Fix.** `skillmap fix` applies the fixes that have exactly one clear target; the rest come with a ready prompt for
+  Claude.
+- **Map.** One offline HTML file: every skill, agent and command, one disc per plugin, arrows from caller to callee.
+- **Deep check (optional, cents).** Claude Haiku settles the warnings a linter cannot: is this missing file a real
+  break, an example, or something created at run time? Advisory: it never changes what the lint gate fails on.
 
 ![The skillmap report: 644 skills, agents and commands from five public marketplaces, one disc per plugin, with filters on the left and findings on the right](docs/screenshot.png)
 
@@ -46,42 +38,89 @@ No install, no dependencies (Python 3.10+):
 uvx --from git+https://github.com/albertnahas/skillmap skillmap
 ```
 
-With no arguments it scans your Claude home: every plugin you installed, your personal skills, agents and commands,
-and the current project's `.claude` folder. It opens `skillmap.html` when done.
-
-Point it at marketplaces instead (folders, GitHub `owner/repo`, or git URLs; private repos use your git login):
+With no arguments it maps your Claude home (every plugin you installed, your personal skills, agents and commands,
+and the current project's `.claude` folder) and opens `skillmap.html`. Point it at marketplaces instead: folders,
+GitHub `owner/repo`, or git URLs (private repos use your git login).
 
 ```bash
-skillmap ./my-marketplace acme/claude-plugins       # scan these
-skillmap acme/claude-plugins --home                 # these plus your Claude home
-skillmap find "write a jira ticket"                 # which existing skills already do this?
-skillmap check . --base origin/main                 # CI gate: only findings this change introduces
+skillmap check .                       # lint this repository
+skillmap check . --base origin/main    # only what this branch introduces
+skillmap fix .                         # dry run of the safe fixes; add --write to apply
+skillmap map acme/claude-plugins       # the interactive map
+skillmap find "write a jira ticket"    # which existing skills already do this?
 ```
 
 `pipx install git+https://github.com/albertnahas/skillmap` gives you a permanent `skillmap` command.
 
-## Fix what it finds
+## Rules
 
-Three ways, safest first:
+| Rule | Default | What it means |
+|---|---|---|
+| `broken-skill-ref` | error | Calls a skill, agent or command that does not exist |
+| `broken-file-ref` | error | Points to a file that would ship with the skill, and it is missing |
+| `broken-dependency` | error | `plugin.json` depends on a plugin no marketplace lists |
+| `skill-cycle` | warning | Skills call each other in a loop |
+| `undeclared-plugin-dep` | warning | Calls another plugin without declaring it in `plugin.json` |
+| `ambiguous-bare-ref` | warning | A bare name (`jira`) that several plugins have: write `plugin:skill` |
+| `near-duplicate` | warning | Very similar text to other skills |
+| `trigger-overlap` | warning | Similar `description` and `when_to_use`: the skills compete for the same requests |
+| `possible-broken-ref` / `possible-broken-file` | warning | A miss the rules cannot confirm (examples, generated files); the deep check settles them |
+| `external-ref` | info | Refers to a plugin that was not scanned |
+| `isolated` | info | Nothing links to it and it links to nothing |
+| `hub` | info | Many plugins depend on it, so renaming it breaks them |
 
-```bash
-skillmap fix .                    # dry run: prints the diff of every fix with exactly one clear target
-skillmap fix . --write            # applies it
-skillmap fix . --base origin/main # also maps skills renamed since main to their new names, for certain
-skillmap check . --format prompt | claude -p   # hand the rest to Claude, one combined prompt
+Exit codes: `0` clean, `1` findings at or above `--fail-on` (default `error`), `2` usage or configuration error.
+
+skillmap checks references *between* skills and plugins. For each file's own shape (frontmatter, schemas, manifest
+fields, file paths inside one skill) run it alongside
+[claude-skill-lint](https://www.npmjs.com/package/claude-skill-lint) and `claude plugin validate`.
+
+## Configure
+
+`.skillmap.yml` in the scanned folder (or `--config FILE`; `.yaml` and `.json` work too):
+
+```yaml
+rules:
+  isolated: off              # off | error | warning | info
+  trigger-overlap: error
+ignore:                      # drop findings whose reference contains one of these
+  - core:legacy-name
+  - references/generated/
 ```
 
-`fix` only edits when one target fits: the skill renamed in this change, the same name now in exactly one other
-plugin, one close name in the same plugin (`formatter` to `money-formatter`), or one file with the same name in the
-plugin. With two or more candidates it edits nothing and lists them.
+Silence one reference on the line above it: `<!-- skillmap-disable-next-line broken-skill-ref -->` (no rule name
+silences every rule for that line).
 
-In the map, every error has a **Copy fix prompt** button (file, line, problem, likely target or candidates, and the
-command to confirm), and the findings panel has one for all errors at once. In a pull request, each new error with a
-single clear fix gets a one-click **suggested change** on the diff, when the broken line is part of the change.
+Switch it on in a large repository today, failing only on new problems:
 
-## In CI
+```bash
+skillmap check . --baseline .skillmap-baseline.json --update-baseline   # once; commit the file
+skillmap check . --baseline .skillmap-baseline.json                      # in CI: only findings not in the baseline
+```
 
-Add the check to every pull request of a repository that holds skills:
+## Use it everywhere
+
+**pre-commit** (`.pre-commit-config.yaml`):
+
+```yaml
+repos:
+  - repo: https://github.com/albertnahas/skillmap
+    rev: v0.2.0
+    hooks:
+      - id: skillmap
+```
+
+**Plain git hook** (`.git/hooks/pre-commit`, executable):
+
+```sh
+#!/bin/sh
+skillmap check . --changed
+```
+
+`--changed` reports only what your uncommitted changes break, anywhere in the repository: rename a skill and its
+callers in untouched files are caught.
+
+**GitHub Actions** (pull request comment, inline annotations, one-click suggested fixes, SARIF for code scanning):
 
 ```yaml
 # .github/workflows/skillmap.yml
@@ -89,50 +128,108 @@ on: pull_request
 permissions:
   contents: read
   pull-requests: write
+  security-events: write   # for sarif: true
 jobs:
   skillmap:
-    uses: albertnahas/skillmap/.github/workflows/check.yml@main
-    secrets: inherit   # only needed for classify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: albertnahas/skillmap@v0.2.0
+        with:
+          sarif: true
+          # baseline: .skillmap-baseline.json
 ```
 
-Or use the action inside your own job: `- uses: albertnahas/skillmap@main` after `actions/checkout`. It compares the
-pull request with its base, fails only on new errors, annotates the diff, posts one summary comment (updated on each
-push), and uploads the map as a build artifact. Inputs: `path`, `base`, `fail-on` (`error`, `warning`, `never`),
-`classify`, `anthropic-api-key`, `claude-code-oauth-token`, `comment`, `suggest`.
+It compares the pull request with its base and fails only on new errors. Inputs: `path`, `base`, `baseline`,
+`fail-on`, `sarif`, `comment`, `suggest`, and for the deep check `classify`, `anthropic-api-key`,
+`claude-code-oauth-token`. A reusable workflow is also available:
+`uses: albertnahas/skillmap/.github/workflows/check.yml@v0.2.0`.
 
-## Classify (optional)
+**GitLab CI** (`.gitlab-ci.yml`):
 
-Text rules settle the certain cases: `Skill()` and sub-agent calls, declared tools, file reads. Other references are
-"mentions", and some misses are only "possible". `--classify` asks Claude Haiku to label them (runs it, hands off to
-it, only names it; really broken or just an example). Each item is keyed by a hash of its own lines, so a run only sends
-what changed and reuses everything else from `~/.cache/skillmap/labels.json`. It uses `ANTHROPIC_API_KEY` when set,
-otherwise the `claude` command line with your existing login.
+```yaml
+skillmap:
+  image: python:3.12-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - apt-get update -qq && apt-get install -yqq git > /dev/null
+    - pip install -q git+https://github.com/albertnahas/skillmap@v0.2.0
+    - git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - skillmap check . --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+```
 
-Measured on a marketplace of about 1,000 skills: a first full run labels about 2,000 items, roughly 5 cents through
-the API. A typical pull request touches a few files and costs well under a cent.
+**Claude Code plugin**: a `/skillmap` skill (check, explain, fix, map, find) and a hook that lints every skill,
+agent or command Claude edits and hands breakage back to it, so it fixes its own mistakes.
 
-## Configure
+```
+/plugin marketplace add albertnahas/skillmap
+/plugin install skillmap@skillmap
+```
 
-`.skillmap.json` in the scanned folder (or `--config`):
+**Claude Code hook without the plugin** (`.claude/settings.json`; save
+[`plugin/hooks/check-skill-edit.sh`](plugin/hooks/check-skill-edit.sh) in your repo first):
 
 ```json
 {
-  "ignore": ["core:legacy-name", "references/generated/"],
-  "severity": {"isolated": "off", "trigger-overlap": "error"}
+  "hooks": {
+    "PostToolUse": [{"matcher": "Edit|MultiEdit|Write",
+                     "hooks": [{"type": "command", "command": "./check-skill-edit.sh"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "./check-skill-edit.sh --stop"}]}]
+  }
 }
 ```
 
-`ignore` drops findings whose reference contains one of the strings, or whose node id matches. `severity` changes a
-rule's level, or turns it `off`.
+**For agents and scripts**: `--format json` (the full report), `--format sarif`, and `--format prompt`, one combined
+fix prompt: `skillmap check . --format prompt | claude -p`. Rule IDs are stable.
+
+## Fix what it finds
+
+```bash
+skillmap fix .                    # dry run: the diff of every fix with exactly one clear target
+skillmap fix . --write            # apply it
+skillmap fix . --base origin/main # also map skills renamed since main to their new names
+```
+
+`fix` only edits when one target fits: the skill renamed in this change, the same name now in exactly one other
+plugin, one close name in the same plugin (`formatter` to `money-formatter`), or one file with that name in the
+plugin. With two or more candidates it edits nothing and lists them. In the map, every error has a **Copy fix
+prompt** button, and the findings panel has one for all errors.
+
+## Deep check (optional)
+
+```bash
+skillmap check . --classify
+```
+
+Linting leaves some misses as warnings because text alone cannot tell a broken reference from an example, a path
+in the user's project, or a file created at run time. `--classify` sends those, and the links it could only guess,
+to Claude Haiku, which confirms or dismisses each one with a short reason. Answers are cached by the content of the
+lines around each reference, so later runs only send what changed. It uses `ANTHROPIC_API_KEY` when set, otherwise
+the `claude` command line with your existing login.
+
+Measured on a private marketplace of about 850 skills and 140 plugins:
+
+| | Lint | Lint + deep check |
+|---|---|---|
+| Errors | 3 | 8 to 25 depending on the run; about 8 in 10 confirmations held up in a hand check |
+| Unconfirmed warnings | 122 | 18 to 31 left; the rest confirmed or dismissed, each with a reason |
+| Time | 23 s | 4 to 5 min for a first full run, seconds after |
+| Cost | free | about $0.17 through the API for a first full run ($0.41 through the `claude` command line, which adds its own prompt to every call); later runs only pay for changed lines |
+
+Two runs on the same input agreed on 84% of verdicts, and about one in six verdicts was wrong in the hand check, so
+the deep check is advisory: its findings carry Haiku's reason, and it never changes what `skillmap check` fails on
+unless you pass `--classify`. Run it on demand or weekly, not as a merge gate.
 
 ## How it reads a marketplace
 
 - `.claude-plugin/marketplace.json`: every plugin it hosts is scanned; plugins it lists but hosts elsewhere are
-  recorded, so references to them are reported as external rather than broken.
-- `.claude-plugin/plugin.json`: `skills`, `commands` and `agents` paths (string or list) plus the default folders, and
-  `dependencies`.
+  recorded, so references to them are external rather than broken.
+- `.claude-plugin/plugin.json`: `skills`, `commands` and `agents` paths plus the default folders, `dependencies`, and
+  `workflows/`.
 - A skill is known by its `name` in frontmatter, as Claude Code does; commands and agents by file name or `name`.
-- Links inside fenced code blocks are treated as examples: their misses are warnings, never errors.
+- References inside fenced code blocks, inline code and templates are treated as examples: their misses are warnings,
+  never errors.
 
 The report format is documented in [docs/report-schema.md](docs/report-schema.md).
 

@@ -1,0 +1,7 @@
+- id: skillmap
+  name: skillmap (references between skills and plugins)
+  description: Lint skill, agent and command references in Claude Code plugins
+  entry: skillmap check . --changed
+  language: python
+  pass_filenames: false
+  files: '(SKILL\.md|/agents/.+\.md|/commands/.+\.md|plugin\.json|marketplace\.json)$'

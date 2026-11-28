@@ -1,0 +1,16 @@
+{
+  "name": "skillmap",
+  "owner": {
+    "name": "Albert Nahas"
+  },
+  "metadata": {
+    "description": "skillmap: lint, fix and map references between Claude Code skills, agents, commands and plugins."
+  },
+  "plugins": [
+    {
+      "name": "skillmap",
+      "source": "./plugin",
+      "description": "Check references between skills, agents, commands and plugins; fix them; map them."
+    }
+  ]
+}

@@ -1,4 +1,7 @@
-"""Command line: `skillmap` (map), `skillmap check` (CI gate), `skillmap find` (search the index)."""
+"""Command line: `skillmap` (map), `skillmap check` (the linter), `skillmap fix`, `skillmap find`.
+
+Exit codes: 0 clean, 1 findings at or above --fail-on, 2 usage or configuration error.
+"""
 import argparse
 import json
 import os
@@ -9,7 +12,7 @@ import tempfile
 import webbrowser
 from pathlib import Path
 
-from . import __version__, analyze, classify, discover, fixes, links, report, similarity
+from . import __version__, analyze, classify, config as lint_config, discover, fixes, links, report, similarity
 
 CACHE = Path(os.environ.get("SKILLMAP_CACHE", Path.home() / ".cache" / "skillmap"))
 
@@ -21,8 +24,14 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in (*COMMANDS, "-h", "--help", "--version"):
         argv.insert(0, "map")  # `skillmap [sources]` means `skillmap map [sources]`
-    args = _parser().parse_args(argv)
-    return args.func(args)
+    args = _parser().parse_args(argv)  # argparse exits 2 on bad usage
+    try:
+        return args.func(args)
+    except (lint_config.ConfigError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
+        print(exc if isinstance(exc, lint_config.ConfigError) else exc.code, file=sys.stderr)
+        return 2
 
 
 def _parser():
@@ -35,9 +44,11 @@ def _parser():
         sp.add_argument("sources", nargs="*", help="marketplace or plugin folders, GitHub owner/repo, or git URLs "
                                                   "(default: your Claude home and this project)")
         sp.add_argument("--home", action="store_true", help="also scan ~/.claude when sources are given")
-        sp.add_argument("--config", type=Path, help="JSON config (default: .skillmap.json in the first source or here)")
+        sp.add_argument("--config", type=Path,
+                        help="config file (default: .skillmap.yml, .yaml or .json in the first source, then here)")
         sp.add_argument("--classify", action="store_true",
-                        help="ask Claude Haiku to label unclear links and possible breaks (cached by file content)")
+                        help="optional, not part of linting: ask Claude Haiku to settle unclear warnings "
+                             "(cached by content, costs cents)")
         sp.add_argument("--json", type=Path, metavar="FILE", help="also write the report as JSON")
 
     m = sub.add_parser("map", help="build the interactive map (default)")
@@ -46,12 +57,18 @@ def _parser():
     m.add_argument("--no-open", action="store_true", help="do not open the map in a browser")
     m.set_defaults(func=cmd_map)
 
-    c = sub.add_parser("check", help="report errors and warnings; exit 1 when the gate fails (for CI)")
+    c = sub.add_parser("check", help="lint references between skills and plugins (exit 0 clean, 1 findings, 2 error)")
     common(c)
     c.add_argument("--base", help="git ref to compare with: only findings this change introduces count")
+    c.add_argument("--baseline", type=Path, metavar="FILE",
+                   help="known findings to accept: only findings not in this file count")
+    c.add_argument("--update-baseline", action="store_true", help="write the current findings to --baseline and exit 0")
+    c.add_argument("--changed", action="store_true",
+                   help="only what your uncommitted changes break, anywhere in the repo (compares with HEAD; for hooks)")
     c.add_argument("--fail-on", choices=("error", "warning", "never"), default="error")
-    c.add_argument("--format", choices=("text", "github", "markdown", "prompt"), default="text",
+    c.add_argument("--format", choices=("text", "json", "sarif", "github", "markdown", "prompt"), default="text",
                    help="prompt: one combined fix prompt for Claude, e.g. `skillmap check --format prompt | claude -p`")
+    c.add_argument("--sarif", type=Path, metavar="FILE", help="also write SARIF 2.1.0 (GitHub code scanning)")
     c.add_argument("--html", type=Path, metavar="FILE", help="also write the map")
     c.add_argument("--markdown", type=Path, metavar="FILE", help="also write a PR comment body")
     c.add_argument("--suggestions", type=Path, metavar="FILE",
@@ -105,14 +122,30 @@ def cmd_map(args):
 
 
 def cmd_check(args):
+    if args.changed and not args.base and _has_head(args.sources):
+        args.base = "HEAD"
     base = _build_at(args, args.base) if args.base else None
     _, rep = build(args, base=base)
+    if args.update_baseline:
+        if not args.baseline:
+            raise SystemExit("skillmap: --update-baseline needs --baseline FILE")
+        keys = sorted({_key(f) for f in rep["findings"] if f["severity"] != "info"})
+        args.baseline.write_text(json.dumps({"skillmap_baseline": 1, "findings": [list(k) for k in keys]}, indent=1)
+                                 + "\n", encoding="utf-8")
+        print(f"skillmap: baseline of {len(keys)} findings written to {args.baseline}")
+        return 0
     new, fixed = None, 0
     if base:
         before = {_key(f) for f in base["findings"]}
         after = {_key(f) for f in rep["findings"]}
         new = [f for f in rep["findings"] if _key(f) not in before]
         fixed = len(before - after)
+    if args.baseline:
+        accepted = _read_baseline(args.baseline)
+        new = [f for f in (rep["findings"] if new is None else new) if _key(f) not in accepted]
+    if args.changed and not base:  # no commit yet to compare with: report findings in the new files
+        changed, prefix = _changed_files(args.sources), _repo_prefix(args.sources)
+        new = [f for f in (rep["findings"] if new is None else new) if f"{prefix}{f.get('path', '')}" in changed]
     gated = rep["findings"] if new is None else new
     _write_json(args, rep)
     if args.html:
@@ -122,7 +155,14 @@ def cmd_check(args):
     if args.suggestions:
         args.suggestions.write_text(json.dumps(report.suggestions(gated, _repo_prefix(args.sources)), indent=1),
                                     encoding="utf-8")
-    if args.format == "prompt":
+    if args.sarif:
+        args.sarif.write_text(json.dumps(report.to_sarif(rep, gated, _repo_prefix(args.sources)), indent=1),
+                              encoding="utf-8")
+    if args.format == "json":
+        print(json.dumps(dict(rep, findings=gated), ensure_ascii=False, indent=1))
+    elif args.format == "sarif":
+        print(json.dumps(report.to_sarif(rep, gated, _repo_prefix(args.sources)), indent=1))
+    elif args.format == "prompt":
         print(fixes.combined_prompt(gated, " ".join(["skillmap check", *args.sources])))
     elif args.format == "github":
         print(report.to_github(dict(rep, findings=gated), _repo_prefix(args.sources)))
@@ -171,12 +211,32 @@ def _home(args, sources):
 
 
 def _config(args, sources):
-    path = args.config or next((Path(s) / ".skillmap.json" for s in sources if (Path(s) / ".skillmap.json").is_file()),
-                               Path(".skillmap.json"))
+    path = lint_config.find(args.config, [Path(s) for s in sources if Path(s).is_dir()])
+    if path and not path.is_file():
+        raise SystemExit(f"skillmap: config not found: {path}")
+    return lint_config.load(path, set(analyze.RULES))
+
+
+def _read_baseline(path):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {}
+        raise SystemExit(f"skillmap: baseline not found: {path} (create it with --update-baseline)")
+    except ValueError:
+        raise SystemExit(f"skillmap: baseline is not valid JSON: {path}")
+    return {tuple(k) for k in data.get("findings", [])}
+
+
+def _has_head(sources):
+    root = _git_root(Path(sources[0] if sources else ".").resolve())
+    return subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=root, capture_output=True).returncode == 0
+
+
+def _changed_files(sources):
+    """Every file in a repository with no commit yet, relative to the git root."""
+    root = _git_root(Path(sources[0] if sources else ".").resolve())
+    run = lambda *a: subprocess.run(["git", *a], cwd=root, capture_output=True, text=True).stdout.split("\n")
+    return {f for f in run("ls-files") + run("ls-files", "--others", "--exclude-standard") if f}
 
 
 def _write_json(args, rep):

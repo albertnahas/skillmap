@@ -1,0 +1,8 @@
+{
+  "name": "skillmap",
+  "version": "0.2.0",
+  "description": "Check references between skills, agents, commands and plugins; fix them; map them.",
+  "author": {"name": "Albert Nahas"},
+  "homepage": "https://github.com/albertnahas/skillmap",
+  "license": "MIT"
+}

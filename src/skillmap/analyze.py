@@ -2,17 +2,20 @@
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
-from . import __version__, fixes, similarity
+from functools import lru_cache
+
+from . import __version__, config as lint_config, fixes, similarity
 
 RULES = {
     "broken-skill-ref": ("error", "Calls a skill, agent or command that does not exist"),
     "broken-file-ref": ("error", "Points to a bundled file that is missing"),
     "broken-dependency": ("error", "Declares a dependency on a plugin no marketplace lists"),
-    "invocation-loop": ("warning", "Skills call each other in a loop"),
+    "skill-cycle": ("warning", "Skills call each other in a loop"),
     "near-duplicate": ("warning", "Very similar text to other skills"),
     "trigger-overlap": ("warning", "Competes with other skills for the same requests"),
-    "undeclared-dependency": ("warning", "Uses another plugin without declaring it"),
+    "undeclared-plugin-dep": ("warning", "Uses another plugin without declaring it"),
     "possible-broken-ref": ("warning", "Names a skill that may not exist"),
+    "ambiguous-bare-ref": ("warning", "Names a skill by a bare name that several plugins have"),
     "possible-broken-file": ("warning", "Names a file that may be missing"),
     "external-ref": ("info", "Refers to a plugin that was not scanned"),
     "isolated": ("info", "Nothing links to it and it links to nothing"),
@@ -29,16 +32,30 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
     edges = _dedupe([_edge(l) for l in res.links])
     findings, seen = [], set()
 
+    @lru_cache(maxsize=None)
+    def lines_of(node, path):
+        try:
+            return (nodes[node].base / path).read_text(encoding="utf-8", errors="replace").splitlines()
+        except (OSError, KeyError):
+            return []
+
     def add(rule, node, message, **extra):
         key = (rule, node, extra.get("ref", ""))
         if key in seen or any(p in (extra.get("ref") or "") or p == node for p in ignore):
             return
+        if extra.get("line") and lint_config.disabled(lines_of(node, extra["path"]), extra["line"], rule):
+            return
         seen.add(key)
-        sev = config.get("severity", {}).get(rule, RULES[rule][0])
+        sev = config.get("rules", {}).get(rule, RULES[rule][0])
         if sev != "off":
             findings.append({"rule": rule, "severity": sev, "node": node, "message": message, **extra})
 
     for m in res.misses:
+        if m.rule == "ambiguous-bare-ref":
+            add(m.rule, m.node, f"`{m.ref}` matches {len(m.candidates)} plugins: write the full name, "
+                f"one of {', '.join(m.candidates)}", ref=m.ref, path=m.path, line=m.line,
+                fix={"candidates": list(m.candidates)})
+            continue
         what = "file" if "file" in m.rule else "skill"
         extra = {"reason": m.reason} if m.reason else {}
         add(m.rule, m.node, f"Refers to {what} {m.ref}, which was not found", ref=m.ref, path=m.path, line=m.line,
@@ -75,7 +92,7 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
             if sp is not tp and not sp.name.startswith("(") and tp.name not in sp.dependencies:
                 uses[(sp.id, tp.name)][e["source"]] += 1
     for (pid, dep), by_node in uses.items():
-        add("undeclared-dependency", by_node.most_common(1)[0][0],
+        add("undeclared-plugin-dep", by_node.most_common(1)[0][0],
             f"{inv.plugins[pid].name} uses {dep} without declaring it in plugin.json", ref=dep, related=sorted(by_node))
 
     for l in res.external:
@@ -84,8 +101,8 @@ def build(inv, res, mode="static", config=None, renames=None, check_cmd="skillma
     # cycles over directed links; loops of settled calls are warnings
     cycles = _cycles(edges)
     for c in cycles:
-        if c["kind"] == "invocation-loop":
-            add("invocation-loop", c["nodes"][0], f"{len(c['nodes'])} skills call each other in a loop", related=c["nodes"])
+        if c["kind"] == "skill-cycle":
+            add("skill-cycle", c["nodes"][0], f"{len(c['nodes'])} skills call each other in a loop", related=c["nodes"])
 
     degree_in, degree_out, in_plugins = Counter(), Counter(), defaultdict(set)
     for e in edges:
@@ -179,7 +196,7 @@ def _cycles(edges):
     """Groups of skills that reach each other. Loops made of calls alone are reported as invocation loops."""
     directed = [e for e in edges if e["type"] in ("invokes", "handoff", "reads-file")]
     loops = _scc([(e["source"], e["target"]) for e in directed if e["type"] == "invokes"])
-    out = [{"nodes": c, "kind": "invocation-loop"} for c in loops]
+    out = [{"nodes": c, "kind": "skill-cycle"} for c in loops]
     looped = {frozenset(c) for c in loops}
     for comp in _scc([(e["source"], e["target"]) for e in directed]):
         if frozenset(comp) in looped:
