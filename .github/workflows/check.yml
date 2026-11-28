@@ -1,7 +1,7 @@
 # Reusable workflow: call it from any repository that holds skills.
 #   jobs:
 #     skillmap:
-#       uses: albertnahas/skillmap/.github/workflows/check.yml@v0.2.0
+#       uses: albertnahas/skillmap/.github/workflows/check.yml@v0.2.1
 name: skillmap check
 
 on:
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: albertnahas/skillmap@v0.2.0
+      - uses: albertnahas/skillmap@v0.2.1
         with:
           path: ${{ inputs.path }}
           fail-on: ${{ inputs.fail-on }}

@@ -384,6 +384,16 @@ class PromotionTest(unittest.TestCase):
         self.assertNotIn("references/old.md", found)
         self.assertEqual(found["references/private-notes.md"]["severity"], "warning")
 
+    def test_examples_with_a_moved_skill_are_stale(self):
+        found = self.scan_with({
+            "plugins/core/skills/tax-check-v2/SKILL.md": "---\nname: tax-check-v2\ndescription: Checks taxes.\n---\n",
+            "plugins/billing/skills/notes/SKILL.md": "---\nname: notes\ndescription: Notes.\n---\n"
+                "```\n/billing:formatter 12.50 EUR\n/core:tax-check FR\n/core:no-such-thing\n```\n"})
+        moved = found["billing:formatter"]
+        self.assertEqual((moved["rule"], moved["fix"]["to"]), ("broken-skill-ref", "core:formatter"))
+        self.assertEqual(found["core:tax-check"]["severity"], "warning")      # a close name is a guess in an example
+        self.assertEqual(found["core:no-such-thing"]["severity"], "warning")
+
     def test_bold_text_is_not_a_placeholder(self):
         found = self.scan_with({"plugins/billing/skills/notes/SKILL.md": "---\nname: notes\ndescription: Notes.\n---\n"
                                     "1. **Setup.** Run `/core:archive-old` first.\n"})

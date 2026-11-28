@@ -116,7 +116,7 @@ skillmap check . --baseline .skillmap-baseline.json                      # in CI
 ```yaml
 repos:
   - repo: https://github.com/albertnahas/skillmap
-    rev: v0.2.0
+    rev: v0.2.1
     hooks:
       - id: skillmap
 ```
@@ -145,7 +145,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: albertnahas/skillmap@v0.2.0
+      - uses: albertnahas/skillmap@v0.2.1
         with:
           sarif: true
           # baseline: .skillmap-baseline.json
@@ -153,7 +153,7 @@ jobs:
 
 It compares the pull request with its base and fails only on new errors. Inputs: `path`, `base`, `baseline`,
 `fail-on`, `sarif`, `comment` and `suggest`. A reusable workflow is also available:
-`uses: albertnahas/skillmap/.github/workflows/check.yml@v0.2.0`.
+`uses: albertnahas/skillmap/.github/workflows/check.yml@v0.2.1`.
 
 **GitLab CI** (`.gitlab-ci.yml`):
 
@@ -164,7 +164,7 @@ skillmap:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - apt-get update -qq && apt-get install -yqq git > /dev/null
-    - pip install -q git+https://github.com/albertnahas/skillmap@v0.2.0
+    - pip install -q git+https://github.com/albertnahas/skillmap@v0.2.1
     - git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - skillmap check . --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
@@ -209,11 +209,12 @@ prompt** button, and the findings panel has one for all errors.
 ## What it finds on a real marketplace
 
 On a private marketplace of about 1,000 skills, agents and commands in 140 plugins, one run took 12 seconds and
-reported 7 errors, each confirmed by hand: 5 calls to skills or commands that no longer exist (one renamed, with
-the fix ready), a `reference/` folder that is `references/`, and a missing reference document. It also flagged 13
-bare names that several plugins share, 12 undeclared cross-plugin calls and one call loop.
+reported 10 errors, each confirmed by hand: 8 calls to skills or commands that no longer exist under that name (4
+with the fix ready: 3 moved to another plugin, 1 renamed), a `reference/` folder that is `references/`, and a
+missing reference document. It also flagged 13 bare names that several plugins share, 12 undeclared cross-plugin
+calls and one call loop.
 
-Misses become errors only when a rule proves them: the skill moved to exactly one other plugin, it was renamed to
+Misses become errors only when a rule proves them: the skill moved to exactly one other plugin (also in code examples, which then went stale), it was renamed to
 one close name in its plugin, the file is under `reference/` while the folder is `references/`, or a reference
 document is missing from a `references/` folder the skill ships. Everything else (examples, paths into the user's
 repository, files written at run time, CHANGELOG entries, gitignored paths) stays a warning or is skipped.

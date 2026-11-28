@@ -148,17 +148,19 @@ def build(inv, res, config=None, renames=None, check_cmd="skillmap check"):
 
 def _promote(inv, misses, renames):
     """Turn a possible break into an error when a deterministic rule proves it, each with a clear fix:
-    the skill moved to exactly one other plugin, or was renamed to one close name in its plugin; the file is
+    the skill moved to exactly one other plugin (also in code examples, which then went stale), or was renamed
+    to one close name in its plugin; the file is
     under reference/ when the folder is references/ (or the reverse); or a skill-local scripts/ or references/
-    file exists nowhere in any scanned plugin. Examples (fenced code, placeholders), files the skill writes, and
+    file exists nowhere in any scanned plugin. Other examples, placeholders, files the skill writes, and
     gitignored paths are never promoted."""
     all_files = None
     ignored = _gitignored([m.target for m in misses if m.rule == "possible-broken-file" and m.why == "plain"])
     out = []
     for m in misses:
-        if m.rule == "possible-broken-ref" and m.why == "plain":
+        if m.rule == "possible-broken-ref" and m.why in ("plain", "fenced"):
             to, _ = fixes._skill_target(inv, inv.nodes[m.node], m.ref, renames)
-            if to:
+            # in an example, only a certain move counts: the exact name now lives in one other plugin
+            if to and (m.why == "plain" or to.lstrip("/").split(":", 1)[1] == m.ref.lstrip("/").split(":", 1)[1]):
                 m = _with_rule(m, "broken-skill-ref")
         elif m.rule == "possible-broken-file" and m.why == "plain" and m.target not in ignored:
             target = Path(m.target)
