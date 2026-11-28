@@ -25,7 +25,7 @@ It also writes an interactive map: one HTML file, no server, works offline.
 
 ## Run it
 
-No install, no dependencies (Python 3.9+):
+No install, no dependencies (Python 3.10+):
 
 ```bash
 uvx --from git+https://github.com/albertnahas/skillmap skillmap

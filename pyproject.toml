@@ -7,7 +7,7 @@ name = "skillmap"
 version = "0.1.0"
 description = "Map and check how Claude Code skills, agents and commands depend on each other"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "MIT"
 dependencies = []
 keywords = ["claude-code", "skills", "plugins", "dependency-graph", "linter"]
