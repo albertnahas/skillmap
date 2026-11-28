@@ -32,6 +32,7 @@ class Plugin:
     external: bool = False
     dependencies: list = field(default_factory=list)
     nodes: list = field(default_factory=list)
+    workflows: set = field(default_factory=set)  # names callable as plugin:name, not mapped as nodes
 
 
 @dataclass
@@ -199,6 +200,8 @@ def _add_plugin(inv, root, marketplace, entry=None, base=None):
         for p in paths:
             for f in ([p] if p.is_file() else _walk(p, pattern)):
                 inv.add_node(plugin, kind, f, base or root)
+    plugin.workflows = {f.stem for f in (root / "workflows").glob("*") if f.suffix in (".js", ".mjs", ".ts", ".md")} \
+        if (root / "workflows").is_dir() else set()
     if not plugin.nodes:  # unusual layout: fall back to every SKILL.md in the plugin
         for f in _walk(root, "SKILL.md"):
             inv.add_node(plugin, "skill", f, base or root)

@@ -72,6 +72,11 @@ class MarketplaceTest(unittest.TestCase):
         self.assertFalse([f for f in self.rep["findings"] if "example-output" in f.get("ref", "")
                           and f["severity"] == "error"])
 
+    def test_workflows_and_inline_examples_are_not_errors(self):
+        refs = {f.get("ref"): f["severity"] for f in self.rep["findings"]}
+        self.assertNotIn("core:nightly", refs)
+        self.assertNotEqual(refs.get("../customers/acme.md"), "error")
+
     def test_command_without_frontmatter_gets_first_line(self):
         archive = next(n for n in self.rep["nodes"] if n["id"] == "acme/core:/archive")
         self.assertTrue(archive["description"].startswith("Archive the finished"))

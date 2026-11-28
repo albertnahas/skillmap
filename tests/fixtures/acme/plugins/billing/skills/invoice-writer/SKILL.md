@@ -15,6 +15,8 @@ allowed-tools: Read, Skill(core:formatter)
 4. Archive with `/core:archive-old` when done.
 5. Look up the customer with `crm:lookup` first.
 6. Check [the terms](references/terms.md) before sending.
+7. Schedule the nightly run with the `core:nightly` workflow.
+8. Link customers as `[Name](../customers/acme.md)` in notes.
 
 ```markdown
 Example: [link](references/example-output.md)

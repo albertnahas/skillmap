@@ -6,6 +6,7 @@ optional classify step can refine. Broken references are errors only when their 
 other misses are "possible" warnings that classify can confirm or drop.
 """
 import hashlib
+import os
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -47,7 +48,7 @@ _PLUGIN_ROOT = re.compile(r"\$\{?CLAUDE_PLUGIN_ROOT\}?/([\w./-]+)")
 _MD_LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
 _BUNDLED = re.compile(r"`((?:\./|\.\./)*(?:references?|scripts|templates|assets|examples)/[\w./-]+)`")
 _BARE = re.compile(r"(?:`/?|(?<![\w/.-])/)([a-z][a-z0-9-]{3,}[a-z0-9])(?=`|[^\w/.-]|$)")
-_PLACEHOLDER = re.compile(r"[<>{}*$]|XXX|\.\.\.|example|your-|my-|foo|<n>")
+_PLACEHOLDER = re.compile(r"[<>{}*$]|XXX|YYYY|\.\.\.|example|your-|my-|foo|slug")
 _WRITES = re.compile(r"\b(writes?|create[sd]?|save[sd]?|generate[sd]?|output|produce[sd]?|export(?:s|ed)?)\b", re.I)
 _FILE_EXT = re.compile(r"\.(md|sh|py|json|ya?ml|js|mjs|ts|txt|toml|sql|rb)$")
 
@@ -77,7 +78,7 @@ class Resolver:
         ) if colon else None
 
     def resolve(self, token, src):
-        """-> (status, node id or plugin name). status: ok | missing | external | unknown"""
+        """-> (status, node id or plugin name). status: ok | missing | external | workflow | unknown"""
         token = token.strip("`'\"/ ")
         left, sep, right = token.partition(":")
         if sep and left in self.scanned:
@@ -86,6 +87,8 @@ class Resolver:
                 ids = self.by_plugin[left].get(name)
                 if ids:
                     return "ok", self._prefer(ids, src)
+            if any(right in p.workflows for p in self.scanned[left]):
+                return "workflow", token
             return "missing", token
         if token in self.by_bare:
             return "ok", self._prefer(self.by_bare[token], src)
@@ -183,10 +186,12 @@ def _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss):
     for m in _PLUGIN_ROOT.finditer(line):
         if root:
             found.append((m.group(0), root / m.group(1), True))
+    code_spans = [m.span() for m in re.finditer(r"`[^`]*`", line)]
     for m in _MD_LINK.finditer(line):
         ref = m.group(1)
         if not re.match(r"^[a-z]+:", ref) and not ref.startswith(("/", "~")) and _FILE_EXT.search(ref):
-            found.append((ref, f.parent / ref, True))
+            in_code = any(a <= m.start() < b for a, b in code_spans)  # a link written as an example
+            found.append((ref, f.parent / ref, not in_code))
     for m in _BUNDLED.finditer(line):
         ref = m.group(1)
         found.append((ref, (node.folder or f.parent) / ref, False))
@@ -196,12 +201,26 @@ def _scan_paths(node, line, lineno, ctx, f, fenced, owners, link, miss):
             continue
         hit = _locate(Path(str(target).rstrip(".,:;)")), clean, node, f)
         if hit is None:
-            weak = not strong or fenced or _WRITES.search(line)
+            weak = (not strong or fenced or _WRITES.search(line) or not _ships_with(node, target, f))
             miss("possible-broken-file" if weak else "broken-file-ref", node, clean, _rel(f, node.base), lineno, ctx)
             continue
         owner = _owner(hit, owners)
         if owner and owner != node.id:
             link(node, owner, "reads-file", True, clean, _rel(f, node.base), lineno, ctx)
+
+
+def _ships_with(node, target, f):
+    """A missing file is surely broken only when it would sit inside the skill or plugin that ships it.
+    Commands and agents have no bundle, templates are copied into the user's project, and paths that
+    leave the plugin usually point into the user's repository."""
+    root = node.plugin.root
+    if node.kind != "skill" or "templates" in f.parts or not root:
+        return False
+    try:
+        Path(os.path.normpath(target)).relative_to(root)
+        return True
+    except ValueError:
+        return False
 
 
 def _locate(target, ref, node, f):
