@@ -23,6 +23,10 @@ reports:
 
 It also writes an interactive map: one HTML file, no server, works offline.
 
+[![skillmap demo: the map, a renamed skill breaking its callers, and the pull request check (70 seconds)](docs/demo-poster.jpg)](docs/demo.mp4)
+
+*70-second demo with captions: click the image to play it.*
+
 ## Run it
 
 No install, no dependencies (Python 3.10+):
